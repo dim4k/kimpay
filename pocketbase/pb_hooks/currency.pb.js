@@ -58,7 +58,8 @@ routerAdd("POST", "/api/kimpay/{id}/currency", (e) => {
 
     const currencyOf = (expense) => expense.getString("currency") || "EUR";
     const needsRate = expenses.some((expense) => currencyOf(expense) !== to);
-    if (needsRate && !(isFinite(rate) && rate > 1e-6 && rate < 1e6)) {
+    const validRate = isFinite(rate) && rate > 1e-6 && rate < 1e6;
+    if (needsRate && !validRate) {
         return e.json(400, { message: "Invalid rate" });
     }
     const round = (value) => Math.round(value * 1e8) / 1e8;
@@ -85,6 +86,7 @@ routerAdd("POST", "/api/kimpay/{id}/currency", (e) => {
         txApp.save(record);
     });
 
-    activity.log(e.app, id, "currency_changed", actor, id, needsRate ? { from: from, to: to, rate: rate } : { from: from, to: to });
+    // The rate also converts an expense deleted before, if it is restored (lib/restore.js).
+    activity.log(e.app, id, "currency_changed", actor, id, validRate ? { from: from, to: to, rate: rate } : { from: from, to: to });
     return e.json(200, { currency: to });
 });

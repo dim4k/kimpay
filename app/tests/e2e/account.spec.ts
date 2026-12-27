@@ -31,7 +31,14 @@ test.describe('Account on this device', () => {
         await page.getByRole('button', { name: 'Find your Kimpays' }).click();
 
         const dialog = page.getByRole('dialog', { name: 'Log in or recover' });
-        await dialog.getByPlaceholder('name@example.com').fill('nobody@kimpay.test');
+        const email = dialog.getByLabel('Email', { exact: true });
+        // A typo is said under the field, and nothing is sent.
+        await email.fill('nobody@kimpay');
+        await dialog.getByRole('button', { name: 'Send magic link' }).click();
+        await expect(dialog.getByText('Please enter a valid email address')).toBeVisible();
+        await expect(email).toHaveAttribute('aria-invalid', 'true');
+
+        await email.fill('nobody@kimpay.test');
         await dialog.getByRole('button', { name: 'Send magic link' }).click();
         await expect(dialog.getByText('If a Kimpay account exists for this address')).toBeVisible();
         await expect(dialog.getByText('No account? Then your Kimpays open again from their invite link.')).toBeVisible();

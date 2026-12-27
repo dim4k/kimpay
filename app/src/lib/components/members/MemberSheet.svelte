@@ -1,5 +1,5 @@
 <script lang="ts">
-    import { untrack } from "svelte";
+    import { tick, untrack } from "svelte";
     import { goto } from "$app/navigation";
     import { ChevronLeft, Minus, Pencil, Plus, ReceiptText, SlidersHorizontal, Trash2, UserPlus, UserRound } from "@lucide/svelte";
     import { t, locale } from '#lib/i18n.js';
@@ -7,6 +7,7 @@
     import { offlineStore } from '#lib/stores/offline.svelte.js';
     import { modals } from '#lib/stores/modals.svelte.js';
     import { toasts } from '#lib/stores/toasts.svelte.js';
+    import { confirmUnsaved } from '#lib/unsaved.js';
     import { getErrorMessage } from '#lib/utils/errors.js';
     import { defaultSharesOf, hasJoined } from '#lib/utils/members.js';
     import { NAME_MAX_LENGTH } from '#lib/constants.js';
@@ -22,6 +23,7 @@
     import ListRow from '#lib/components/ui/ListRow.svelte';
     import Switch from '#lib/components/ui/Switch.svelte';
     import DebtCard from '#lib/components/balance/DebtCard.svelte';
+    import { askWhenBack } from '#lib/components/balance/paidBack.svelte.js';
     import Modal from '#lib/components/ui/modals/Modal.svelte';
     import ModalHeader from '#lib/components/ui/modals/ModalHeader.svelte';
 
@@ -74,6 +76,9 @@
             : null
     );
 
+    // Paid from here: the same question on the way back as in the Balance tab.
+    const onpay = askWhenBack(() => activeKimpay, (x) => formatAmount(x.amount, x.currency, $locale));
+
     function seeExpenses() {
         if (!participant) return;
         const id = participant.id;
@@ -89,6 +94,21 @@
         untrack(() => (panel = 'main'));
     });
 
+    // The focus follows: on the way back when a panel opens, then on the row
+    // it was opened from (the first one, or the last).
+    let rows = $state<HTMLElement>();
+
+    function focused(node: HTMLElement) {
+        node.focus();
+    }
+
+    async function closePanel() {
+        const from = panel;
+        panel = 'main';
+        await tick();
+        rows?.querySelector<HTMLElement>(from === 'defaults' ? 'button' : 'button:last-of-type')?.focus();
+    }
+
     // Typed over, reset to the name for each member opened (not when the
     // list is refreshed, which gives a new object for the same member).
     let participantId = $derived(participant?.id);
@@ -98,21 +118,52 @@
     });
     let isSaving = $state(false);
 
-    async function rename() {
+    /** False when not saved (said why). */
+    async function saveName(): Promise<boolean> {
         const next = name.trim();
-        if (!participant || !next || next === participant.name) return;
+        if (!participant || !next) return false;
+        if (next === participant.name) return true;
         isSaving = true;
         try {
             await activeKimpay.renameParticipant(participant.id, next);
             toasts.success($t('common.saved'));
-            // Back to their sheet, under their new name.
-            panel = 'main';
+            return true;
         } catch (e) {
             console.error("Failed to rename participant", e);
             toasts.error(getErrorMessage(e, $t));
+            return false;
         } finally {
             isSaving = false;
         }
+    }
+
+    async function rename() {
+        if (!nameChanged || !name.trim()) return;
+        // Back to their sheet, under their new name.
+        if (await saveName()) await closePanel();
+    }
+
+    // A name typed and not saved: asked before leaving its panel, the sheet,
+    // or for another member of the list (computers).
+    let nameChanged = $derived(!!participant && panel === 'manage' && !ownedByOther && name.trim() !== participant.name);
+
+    export function leave(then: () => void) {
+        if (isSaving) return;
+        if (!nameChanged) {
+            then();
+            return;
+        }
+        confirmUnsaved({
+            save: name.trim() ? async () => { if (await saveName()) then(); } : undefined,
+            discard: () => {
+                name = participant?.name ?? '';
+                then();
+            },
+        });
+    }
+
+    function requestClose() {
+        leave(onClose);
     }
 
     // What they count for in new expenses: set by anyone, for anyone.
@@ -166,19 +217,21 @@
     }
 </script>
 
+<!-- An amount is never cut: as wide as it needs, on another line if there is no room. -->
 {#snippet stat(value: string, label: string, tone = '')}
-    <div class="min-w-0 rounded-control bg-muted px-3 py-2">
-        <p class="truncate text-base font-semibold tabular-nums {tone}">{value}</p>
-        <p class="truncate text-xs text-muted-foreground">{label}</p>
+    <div class="min-w-min flex-1 basis-0 rounded-control bg-muted px-2 py-2">
+        <p class="whitespace-nowrap text-base font-semibold tabular-nums {tone}">{value}</p>
+        <p class="text-xs text-muted-foreground">{label}</p>
     </div>
 {/snippet}
 
-<Modal isOpen={!!participant} {onClose} variant="sheet" panel={true} label={participant?.name ?? ''}>
+<Modal isOpen={!!participant} onClose={requestClose} variant="sheet" panel={true} label={participant?.name ?? ''}>
     {#if participant && panel !== 'main'}
         <div class="flex items-center gap-1">
             <button
                 type="button"
-                onclick={() => (panel = 'main')}
+                onclick={() => leave(closePanel)}
+                {@attach focused}
                 class="-ml-3 flex h-11 w-11 shrink-0 items-center justify-center rounded-control text-primary transition-colors hover:bg-primary-soft"
                 aria-label={$t('common.back')}
                 title={$t('common.back')}
@@ -226,9 +279,9 @@
                             id="member-name"
                             bind:value={name}
                             maxlength={NAME_MAX_LENGTH}
-                            onkeydown={(e) => e.key === 'Enter' && rename()}
+                            onkeydown={(e) => { if (e.key === 'Enter') void rename(); }}
                         />
-                        <Button onclick={rename} loading={isSaving} disabled={!name.trim() || name.trim() === participant.name}>
+                        <Button onclick={rename} loading={isSaving} disabled={!name.trim() || !nameChanged}>
                             {$t('common.save')}
                         </Button>
                     </div>
@@ -257,7 +310,7 @@
             {#if canDelete}
                 <Button variant="ghost-destructive" class="w-full" onclick={() => { const p = participant!; onClose(); onDelete(p); }}>
                     <Trash2 />
-                    {$t('modal.delete_participant.title')}
+                    {$t('members.delete')}
                 </Button>
             {/if}
         {/if}
@@ -276,7 +329,7 @@
 
         {#if stats}
             {@const tone = balanceTone(stats.balance)}
-            <div class="grid grid-cols-3 gap-2" data-testid="member-stats">
+            <div class="flex flex-wrap gap-2" data-testid="member-stats">
                 {@render stat(formatAmount(stats.paid, currency, $locale), $t('members.stats.paid'))}
                 {@render stat(formatAmount(stats.share, currency, $locale), $t('members.stats.share'))}
                 {@render stat(
@@ -295,6 +348,7 @@
                 payAmount={tx.amount}
                 payCurrency={tx.currency}
                 onSettle={() => onSettle(tx!)}
+                onpay={(service) => onpay(tx!, service)}
             />
         {/if}
 
@@ -323,6 +377,7 @@
 
         <!-- Rarely needed: one line each, opening its panel. -->
         {#if canSetDefaults || !ownedByOther || canMerge || canDelete}
+            <div bind:this={rows}>
             <ListGroup>
                 {#if canSetDefaults}
                     <ListRow icon={SlidersHorizontal} title={$t('members.defaults.title')} subtitle={defaultsSummary} onclick={() => (panel = 'defaults')} />
@@ -331,6 +386,7 @@
                     <ListRow icon={Pencil} title={$t('members.manage_row')} onclick={() => (panel = 'manage')} />
                 {/if}
             </ListGroup>
+            </div>
         {/if}
     {/if}
 </Modal>

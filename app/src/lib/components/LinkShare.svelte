@@ -1,9 +1,10 @@
 <script lang="ts">
     import { Check, Copy, Link, LoaderCircle, Share2 } from "@lucide/svelte";
     import QRCode from 'qrcode';
-    import { t } from '#lib/i18n.js';
+    import { t, locale } from '#lib/i18n.js';
     import { Button } from '#lib/components/ui/button/index.js';
     import { toasts } from '#lib/stores/toasts.svelte.js';
+    import { linkToSend } from '#lib/utils/members.js';
     import { canShareNatively, copyLink as copy, shareNatively } from '#lib/utils/share.js';
 
     /**
@@ -20,6 +21,9 @@
 
     let { link, shareTitle, shareText, qrAlt }: Props = $props();
 
+    // With the sender's language, for its preview (shown without it, shorter).
+    let sent = $derived(linkToSend(link, $locale));
+
     let copied = $state(false);
     let qrDataUrl = $state<string | null>(null);
     let canShare = canShareNatively();
@@ -27,14 +31,14 @@
     // Dark modules on white: drawn on a white tile in both themes, which
     // is what phone cameras read best.
     $effect(() => {
-        if (!link) return;
-        QRCode.toDataURL(link, { width: 300, margin: 1, color: { dark: '#1e293b', light: '#ffffff' } })
+        if (!sent) return;
+        QRCode.toDataURL(sent, { width: 300, margin: 1, color: { dark: '#1e293b', light: '#ffffff' } })
             .then((url) => (qrDataUrl = url))
             .catch((err) => console.error("QR Generation failed", err));
     });
 
     async function copyLink() {
-        if (!(await copy(link))) {
+        if (!(await copy(sent))) {
             toasts.error($t('share.copy_error'));
             return;
         }
@@ -44,7 +48,7 @@
     }
 
     function shareNative() {
-        return shareNatively({ title: shareTitle, ...(shareText && { text: shareText }), url: link });
+        return shareNatively({ title: shareTitle, ...(shareText && { text: shareText }), url: sent });
     }
 </script>
 

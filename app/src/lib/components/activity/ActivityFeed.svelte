@@ -7,8 +7,10 @@
   import { t, locale } from '#lib/i18n.js';
   import { getActiveKimpayContext } from '#lib/stores/activeKimpay.svelte.js';
   import { offlineStore } from '#lib/stores/offline.svelte.js';
+  import { toasts } from '#lib/stores/toasts.svelte.js';
+  import { getErrorMessage } from '#lib/utils/errors.js';
   import { formatAmount } from '#lib/services/currency.js';
-  import { activityTime, listActivity, markActivitySeen, type Activity, type ExpenseSnapshot } from '#lib/services/activity.js';
+  import { activityTime, listActivity, markActivitySeen, restoreExpense, restoreRefusal, type Activity, type ExpenseSnapshot } from '#lib/services/activity.js';
   import { dayLabel, groupByDay, parseLocalISODate, toLocalISODate } from '#lib/utils/date.js';
   import { DEFAULT_EXPENSE_EMOJI } from '#lib/constants.js';
   import type { TranslationKey } from '#lib/locales/en.js';
@@ -56,6 +58,33 @@
       load(id);
   });
 
+  // Deleted by mistake, by anyone: brought back from its line, as it was. The
+  // photos are gone for good, which is said when there were some.
+  let restoringId = $state<string | null>(null);
+
+  async function restore(a: Activity) {
+      if (restoringId) return;
+      restoringId = a.id;
+      try {
+          await restoreExpense(kimpayId, a.id);
+          const done = a.action === 'reimbursement_deleted' ? 'activity.reimbursement_restored' : 'activity.expense_restored';
+          toasts.success($t(a.data.photos ? 'activity.restored_no_photos' : done));
+          await load(kimpayId);
+      } catch (e) {
+          const refusal = restoreRefusal(e);
+          if (refusal?.reason === 'already_restored') {
+              await load(kimpayId);
+          } else if (refusal) {
+              toasts.error($t('activity.restore_missing', { names: refusal.names.join(', ') }));
+          } else {
+              console.error("Failed to restore the expense", e);
+              toasts.error(getErrorMessage(e, $t));
+          }
+      } finally {
+          restoringId = null;
+      }
+  }
+
   // Seen: no longer counted as news on the expense list.
   $effect(() => {
       if (kimpayId && activities) markActivitySeen(kimpayId);
@@ -73,6 +102,8 @@
       expense_repeated: 'activity.expense_repeated',
       reimbursement_created: 'activity.reimbursement_created',
       reimbursement_deleted: 'activity.reimbursement_deleted',
+      expense_restored: 'activity.expense_restored',
+      reimbursement_restored: 'activity.reimbursement_restored',
       participant_added: 'activity.participant_added',
       participant_renamed: 'activity.participant_renamed',
       participant_deleted: 'activity.participant_deleted',
@@ -201,6 +232,8 @@
                 <ListGroup>
                     {#each day.items as a (a.id)}
                         {@const deleted = a.action.endsWith('_deleted')}
+                        {@const amount = isExpense(a) && a.action !== 'expense_updated' ? a.data.amount : undefined}
+                        {@const restorable = a.restorable === true && !offlineStore.isOffline}
                         {@const lines = a.action === 'expense_updated' ? changes(a) : a.action === 'participant_payment_changed' ? handleChanges(a) : a.action === 'participant_defaults_changed' ? defaultsChanges(a) : []}
                         <div class="flex items-start gap-3 px-4 py-3" data-activity={a.action}>
                             <IconTile size="sm" tone="muted" class="mt-0.5 text-foreground">
@@ -221,10 +254,19 @@
                                     </ul>
                                 {/if}
                             </div>
-                            {#if isExpense(a) && a.data.amount !== undefined && a.action !== 'expense_updated'}
-                                <span class="shrink-0 text-base font-semibold tabular-nums {deleted ? 'text-muted-foreground line-through' : ''}">
-                                    {formatAmount(a.data.amount, a.data.currency ?? '', $locale)}
-                                </span>
+                            {#if amount !== undefined || restorable}
+                                <div class="flex shrink-0 flex-col items-end gap-1">
+                                    {#if amount !== undefined}
+                                        <span class="text-base font-semibold tabular-nums {deleted ? 'text-muted-foreground line-through' : ''}">
+                                            {formatAmount(amount, a.data.currency ?? '', $locale)}
+                                        </span>
+                                    {/if}
+                                    {#if restorable}
+                                        <Button size="sm" variant="soft" onclick={() => restore(a)} loading={restoringId === a.id}>
+                                            {$t('activity.restore')}<span class="sr-only">{` ${subject(a)}`}</span>
+                                        </Button>
+                                    {/if}
+                                </div>
                             {/if}
                         </div>
                     {/each}

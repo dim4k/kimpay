@@ -47,10 +47,10 @@
     }
 </script>
 
+<!-- No `capture`: the phone offers the camera or a photo already taken. -->
 <input
     type="file"
     accept="image/*"
-    capture="environment"
     class="hidden"
     bind:this={fileInput}
     onchange={handleFileSelect}
@@ -74,6 +74,7 @@
         {:else}
             <ScanLine class="h-5 w-5" />
         {/if}
-        {$t('expense.form.scan_short')}
+        <!-- Text enlarged a lot: the room goes to the title. -->
+        <span class="@max-[15rem]:sr-only">{$t('expense.form.scan_short')}</span>
     </button>
 {/if}

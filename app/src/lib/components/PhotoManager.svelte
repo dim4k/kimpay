@@ -4,7 +4,9 @@
     import { pb } from '#lib/pocketbase.js';
     import { t } from '#lib/i18n.js';
     import { offlineStore } from '#lib/stores/offline.svelte.js';
-    import IconTile from '#lib/components/ui/IconTile.svelte';
+    import { lighterPhoto } from '#lib/services/ocr.js';
+    import { toasts } from '#lib/stores/toasts.svelte.js';
+    import ListRow from '#lib/components/ui/ListRow.svelte';
     import type { RecordModel } from 'pocketbase';
 
     interface Props {
@@ -30,6 +32,11 @@
         disabled = false,
         changed = false
     }: Props = $props();
+
+    /** Of the server (field `photos` of the expenses) */
+    const MAX_PHOTOS = 20;
+    /** Above this, a photo is redrawn smaller before it is sent */
+    const MAX_KB = 1024;
 
     let fileInput: HTMLInputElement;
 
@@ -60,10 +67,28 @@
 
     function handleFileSelect(e: Event) {
         const target = e.target as HTMLInputElement;
-        if (target.files) {
-            newPhotos = [...newPhotos, ...Array.from(target.files)];
-            target.value = "";
+        const picked = Array.from(target.files ?? []);
+        target.value = "";
+        const files = picked.slice(0, Math.max(0, MAX_PHOTOS - count));
+        if (files.length < picked.length) toasts.warning($t('photos.max', { max: String(MAX_PHOTOS) }));
+        newPhotos = [...newPhotos, ...files];
+        files.forEach(shrink);
+    }
+
+    /**
+     * Shown at once as picked, then replaced by its smaller version: saved
+     * meanwhile, or in a format the browser cannot draw, it goes as it is.
+     */
+    async function shrink(file: File) {
+        const small = await lighterPhoto(file, MAX_KB);
+        if (small === file || !newPhotos.includes(file)) return;
+        // Same preview: nothing moves on screen.
+        const url = previewUrls.get(file);
+        if (url) {
+            previewUrls.set(small, url);
+            previewUrls.delete(file);
         }
+        newPhotos = newPhotos.map((f) => (f === file ? small : f));
     }
 
     function removeNewPhoto(file: File) {
@@ -77,21 +102,21 @@
 
     function getExistingPhotoUrl(filename: string) {
         if (!record?.id || !record?.collectionId) return "";
-        return pb.files.getURL(record, filename, { thumb: '100x100' });
+        return pb.files.getURL(record, filename, { thumb: '200x200' });
     }
 
     const isDisabled = $derived(disabled || offlineStore.isOffline);
     const count = $derived(existingPhotos.length + newPhotos.length);
 </script>
 
-{#snippet thumbnail(src: string, alt: string, onremove: () => void)}
+{#snippet thumbnail(src: string, alt: string, index: number, onremove: () => void)}
     <div class="relative h-20 w-20 shrink-0 overflow-hidden rounded-control border">
         <img {src} {alt} class="h-full w-full object-cover" />
         <button
             type="button"
             onclick={onremove}
-            class="absolute right-1 top-1 flex h-6 w-6 items-center justify-center rounded-full bg-black/60 text-white transition-colors hover:bg-destructive"
-            aria-label={$t('photos.remove')}
+            class="absolute right-1 top-1 flex h-6 w-6 items-center justify-center rounded-full bg-black/60 text-white transition-colors after:absolute after:-inset-2.5 hover:bg-destructive"
+            aria-label="{$t('photos.remove')}: {$t('gallery.photo_alt', { current: String(index + 1), total: String(count) })}"
         >
             <X class="h-3.5 w-3.5" />
         </button>
@@ -100,14 +125,18 @@
 
 <!-- A row of a ListGroup: add button, then the thumbnails. -->
 <div class="first:rounded-t-[inherit] last:rounded-b-[inherit]">
-    <button
-        type="button"
+    <ListRow
+        icon={Camera}
+        title={isDisabled
+            ? $t('expense.form.photos_disabled_offline')
+            : count > 0
+              ? $t('expense.form.photos_count', { count: String(count) })
+              : $t('expense.form.add_photos')}
         onclick={() => fileInput.click()}
         disabled={isDisabled}
-        class="flex w-full min-h-14 items-center gap-3 rounded-[inherit] px-4 py-3 text-left transition-colors duration-150 hover:bg-muted/60 focus-ring-inset disabled:pointer-events-none disabled:opacity-50"
+        class="rounded-[inherit]"
     >
-        <IconTile size="sm"><Camera /></IconTile>
-        <span class="flex min-w-0 flex-1 flex-col">
+        {#snippet overline()}
             <span class="flex min-w-0 items-center gap-2 text-sm text-muted-foreground">
                 <span class="truncate">{$t('expense.form.photos_label')}</span>
                 {#if changed}
@@ -117,27 +146,18 @@
                     </span>
                 {/if}
             </span>
-            <span class="truncate text-base font-medium">
-                {#if isDisabled}
-                    {$t('expense.form.photos_disabled_offline')}
-                {:else if count > 0}
-                    {$t('expense.form.photos_count', { count: String(count) })}
-                {:else}
-                    {$t('expense.form.add_photos')}
-                {/if}
-            </span>
-        </span>
+        {/snippet}
         <!-- Adds right away (the file picker), no panel behind: not a chevron. -->
-        <Plus class="h-4 w-4 shrink-0 text-muted-foreground" />
-    </button>
+        {#snippet trailing()}<Plus class="h-4 w-4 shrink-0 text-muted-foreground" />{/snippet}
+    </ListRow>
 
     {#if count > 0}
         <div class="flex gap-2 overflow-x-auto px-4 pb-3">
-            {#each existingPhotos as filename (filename)}
-                {@render thumbnail(getExistingPhotoUrl(filename), $t('photos.attachment_alt'), () => removeExistingPhoto(filename))}
+            {#each existingPhotos as filename, i (filename)}
+                {@render thumbnail(getExistingPhotoUrl(filename), $t('photos.attachment_alt'), i, () => removeExistingPhoto(filename))}
             {/each}
-            {#each newPhotos as file (file)}
-                {@render thumbnail(previewOf(file), $t('photos.new_alt'), () => removeNewPhoto(file))}
+            {#each newPhotos as file, i (file)}
+                {@render thumbnail(previewOf(file), $t('photos.new_alt'), existingPhotos.length + i, () => removeNewPhoto(file))}
             {/each}
         </div>
     {/if}

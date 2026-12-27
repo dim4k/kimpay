@@ -91,7 +91,7 @@ for (const colorScheme of ['light', 'dark'] as const) {
             await navTo(page, /members/i);
             // The empty list has a "Add a name" field too: wait for the members.
             await expect(page).toHaveURL(/\/members$/);
-            await page.getByPlaceholder('Add a name').fill('Bob');
+            await page.getByRole('textbox', { name: 'Add a name' }).fill('Bob');
             await page.getByRole('button', { name: /add/i }).click();
             await expect(page.locator('[data-is-me="false"]').getByText('Bob')).toBeVisible();
             // Shown at once, confirmed by a toast once saved: wait for it (the
@@ -110,7 +110,7 @@ for (const colorScheme of ['light', 'dark'] as const) {
             await expect(invite).toBeHidden();
 
             await navTo(page, /^settings$/i);
-            await expect(page.getByRole('button', { name: /leave kimpay/i })).toBeVisible();
+            await expect(page.getByRole('button', { name: /leave this kimpay/i })).toBeVisible();
             await snapshot(page, `group-settings-${colorScheme}`);
 
             // The emoji picker, from the sheet editing the group: a sheet of
@@ -127,7 +127,7 @@ for (const colorScheme of ['light', 'dark'] as const) {
             await expect(page.getByRole('dialog', { name: 'Edit Kimpay' })).toBeHidden();
 
             // The profile: a sheet on phones, centered on desktop.
-            await page.getByRole('button', { name: 'Menu' }).click();
+            await page.getByRole('button', { name: 'Profile' }).click();
             // A guest's profile (the switch showing payment links needs an account).
             const paymentLinks = page.getByRole('button', { name: /my payment links/i });
             await expect(paymentLinks).toBeVisible();

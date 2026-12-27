@@ -18,6 +18,21 @@ test.describe('Onboarding & Validation', () => {
     await expect(page.getByLabel('Your first name')).toBeFocused();
   });
 
+  test('Enter goes from field to field, then creates', async ({ page }) => {
+    await page.goto('/');
+    const name = page.getByLabel('Kimpay name', { exact: true });
+    await name.fill('Enter Trip');
+    await name.press('Enter');
+    const firstName = page.getByLabel('Your first name');
+    await expect(firstName).toBeFocused();
+    await firstName.fill('Tester');
+    await firstName.press('Enter');
+    const email = page.getByLabel('Get the link by email');
+    await expect(email).toBeFocused();
+    await email.press('Enter');
+    await expect(page).toHaveURL(/\/k\//);
+  });
+
   test('Validation: Cannot create Kimpay with invalid email', async ({ page }) => {
     await page.goto('/');
     await page.getByLabel('Kimpay name', { exact: true }).fill('Email Test');
@@ -53,9 +68,9 @@ test.describe('Onboarding & Validation', () => {
     await page.getByRole('button', { name: 'Create the Kimpay' }).click();
 
     await expect(page).toHaveURL(/\/k\//);
-    await expect(page.getByText('Success Trip')).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Success Trip' })).toBeVisible();
     // My identity in the group is in the avatar menu
-    await page.getByRole('button', { name: 'Menu' }).click();
+    await page.getByRole('button', { name: 'Profile' }).click();
     await expect(page.getByText('Creator')).toBeVisible();
   });
 
@@ -77,19 +92,19 @@ test.describe('Onboarding & Validation', () => {
     await page.getByLabel('Your first name').fill('User B');
     await page.getByRole('button', { name: 'Create the Kimpay' }).click();
     await expect(page).toHaveURL(/\/k\//);
-    await expect(page.getByText('Trip B')).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Trip B' })).toBeVisible();
 
     // 4. Go Home and verify list
     await page.goto('/');
 
     // Both should be visible in history
-    await expect(page.getByText('Trip A')).toBeVisible();
-    await expect(page.getByText('Trip B')).toBeVisible();
+    await expect(page.getByText('Trip A', { exact: true })).toBeVisible();
+    await expect(page.getByText('Trip B', { exact: true })).toBeVisible();
 
     // 5. Navigate to Trip A
-    await page.getByText('Trip A').click();
-    await expect(page.getByText('Trip A')).toBeVisible();
-    await expect(page.getByText('Trip B')).not.toBeVisible();
+    await page.getByText('Trip A', { exact: true }).click();
+    await expect(page.getByRole('button', { name: 'Trip A' })).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Trip B' })).not.toBeVisible();
   });
 
 });

@@ -1,7 +1,7 @@
 <script lang="ts">
   import { Button } from "#lib/components/ui/button/index.js";
   import { Input } from "#lib/components/ui/input/index.js";
-  import { onDestroy, onMount, untrack } from 'svelte';
+  import { onDestroy, onMount, tick, untrack } from 'svelte';
   import { beforeNavigate, goto } from '$app/navigation';
   import { page } from '$app/state';
   import ListGroup from '#lib/components/ui/ListGroup.svelte';
@@ -10,6 +10,7 @@
   import Modal from '#lib/components/ui/modals/Modal.svelte';
   import Calendar from '#lib/components/ui/Calendar.svelte';
   import IconTile from '#lib/components/ui/IconTile.svelte';
+  import ListRow from '#lib/components/ui/ListRow.svelte';
   import SummaryRow from '#lib/components/expense/SummaryRow.svelte';
   import PhotoManager from '#lib/components/PhotoManager.svelte';
   import ParticipantSelector from '#lib/components/ParticipantSelector.svelte';
@@ -22,11 +23,11 @@
 
   import { offlineStore } from '#lib/stores/offline.svelte.js';
   import { Calendar as CalendarIcon, Check, ChevronLeft, CircleAlert, CircleCheck, Copy, Repeat, Sparkles, Split, StickyNote, Trash2, UserRound, X } from "@lucide/svelte";
-  import { slide } from 'svelte/transition';
+  import { slide } from '#lib/transitions.js';
   import { getActiveKimpayContext } from '#lib/stores/activeKimpay.svelte.js';
   import { CURRENCY_CODES, DEFAULT_CURRENCY, convert, formatAmount, getExchangeRateAt } from '#lib/services/currency.js';
   import { balanceSign } from '#lib/balance.js';
-  import { formatDecimal } from '#lib/utils/amount.js';
+  import { formatAmountField, parseDecimal } from '#lib/utils/amount.js';
   import CurrencySelect from '#lib/components/ui/CurrencySelect.svelte';
   import AmountInput from '#lib/components/ui/AmountInput.svelte';
   import { toasts } from '#lib/stores/toasts.svelte.js';
@@ -38,10 +39,11 @@
   import { buildSplit, checkSplit, memberWeights, newExpenseDefaults } from '#lib/split.js';
   import { findSimilarExpense } from '#lib/utils/suggest.js';
   import { nextRepeatDate, repeatFrequency, REPEAT_FREQUENCIES, type RepeatFrequency } from '#lib/repeat.js';
-  import { readReceipt, scanErrorKey, type OcrResult } from '#lib/services/ocr.js';
+  import { lighterPhoto, readReceipt, scanErrorKey, type OcrResult } from '#lib/services/ocr.js';
   import { loadKeywords } from '#lib/emoji/search.js';
   import { suggestEmoji } from '#lib/emoji/suggest.js';
   import { confirmDiscard, type DiscardOptions, type ExpenseView } from '#lib/expenseSheet.js';
+  import { expenseDraft, type ExpenseDraft } from '#lib/expenseDraft.js';
   import { layout } from '#lib/stores/layout.svelte.js';
 
   let {
@@ -112,7 +114,7 @@
   // A couple counting as 2: their shares when split by shares.
   let weights = $derived(memberWeights(participants));
   // Typed as text (decimal keyboard, "," or "." as separator).
-  let amountValue = $derived(parseFloat(amount.replace(',', '.')) || 0);
+  let amountValue = $derived(parseDecimal(amount));
   let splitCheck = $derived(checkSplit(splitMode, splitValues, involved, amountValue, currency));
   let isLoading = $state(false);
 
@@ -158,6 +160,14 @@
       node.focus();
   }
 
+  // Back from a panel: on the row it was opened from.
+  let lastView: ExpenseView = 'main';
+  $effect(() => {
+      const from = lastView;
+      lastView = view;
+      if (view === 'main' && from !== 'main' && page.state.expenseSheet) document.getElementById(`setting-${from}`)?.focus();
+  });
+
   let payerLabel = $derived(
       isReimbursement ? $t('expense.form.from_label') : isIncome ? $t('expense.form.received_by_label') : $t('expense.form.paid_by_label')
   );
@@ -189,13 +199,14 @@
       if (!suggestedTx) return;
       to = suggestedTx.to;
       currency = suggestedTx.currency;
-      amount = formatDecimal(suggestedTx.amount, $locale);
+      amount = formatAmountField(suggestedTx.amount, $locale);
   }
 
   // "Balances after: Alice +€8.00 · Bob −€8.00", in the Kimpay currency.
   let afterLine = $derived.by(() => {
       if (!isReimbursement || !payer || !to || amountValue <= 0 || !activeKimpay) return '';
       const value = convert(amountValue, currency, defaultCurrency, activeKimpay.exchangeRates);
+      if (value === null) return '';
       const show = (id: string, delta: number) => {
           const balance = (activeKimpay.balances[id] ?? 0) + delta;
           const name = id === myId ? $t('common.you') : participants.find(p => p.id === id)?.name ?? '';
@@ -231,7 +242,8 @@
 
   // What the form held when opened (or last saved): leaving with changes asks first.
   function formState(): string {
-      return JSON.stringify([description, amount, icon, date, payer, involved, currency, kind, to, splitMode, splitValues, newPhotos.length, photosToDelete.length, repeatEvery, notes]);
+      // The amount itself, not how it is written ("12,5" or "12,50").
+      return JSON.stringify([description, amountValue, icon, date, payer, involved, currency, kind, to, splitMode, splitValues, newPhotos.length, photosToDelete.length, repeatEvery, notes]);
   }
   let baseline = $state('');
   let isDirty = $derived(baseline !== '' && formState() !== baseline);
@@ -270,6 +282,33 @@
       };
   });
 
+  /** Who a new expense is for, unless chosen: those still taking part, by their shares. */
+  function useDefaults() {
+      const { involved: ids, split } = newExpenseDefaults(participants);
+      involved = ids;
+      splitMode = split.mode;
+      splitValues = { ...split.values };
+  }
+  const who = () => JSON.stringify([involved, splitMode, splitValues]);
+  let followed: { who: string; currency: string } | null = null;
+
+  // The form may open before the group is loaded, or on the copy kept here
+  // (someone joined since): the defaults follow, until another choice is made.
+  $effect(() => {
+      void [participants, defaultCurrency, activeKimpay?.myParticipantId];
+      untrack(() => {
+          if (!followed) return;
+          const untouched = !isDirty;
+          if (who() === followed.who) {
+              useDefaults();
+              followed.who = who();
+          }
+          if (currency === followed.currency) currency = followed.currency = defaultCurrency;
+          if (!payer && activeKimpay?.myParticipantId) payer = activeKimpay.myParticipantId;
+          if (untouched) baseline = formState();
+      });
+  });
+
   /**
    * Fills the form in from the expense edited, or the one duplicated (or
    * the defaults of a new one). Again to drop the changes, and once saved
@@ -284,7 +323,7 @@
       existingPhotos = [];
       if (source) {
          description = source.description || "";
-         amount = source.amount ? String(source.amount) : "";
+         amount = source.amount ? formatAmountField(source.amount, $locale) : "";
          icon = source.icon || DEFAULT_EXPENSE_EMOJI;
          date = initialData?.date ? initialData.date.slice(0, 10) : toLocalISODate();
          payer = source.payer || "";
@@ -315,13 +354,10 @@
       }
 
       // A new expense: the members still taking part, by their shares.
+      followed = null;
       if (!initialData && involved.length === 0) {
-          const defaults = newExpenseDefaults(participants);
-          involved = defaults.involved;
-          if (defaults.split.values) {
-              splitMode = defaults.split.mode;
-              splitValues = { ...defaults.split.values };
-          }
+          useDefaults();
+          followed = { who: who(), currency };
       }
 
       if (!initialData && !payer && activeKimpay?.myParticipantId) {
@@ -331,6 +367,52 @@
       autoIcon = icon === DEFAULT_EXPENSE_EMOJI ? icon : null;
       baseline = formState();
       seeded = initialData ? settings() : null;
+  }
+
+  // A new expense, not a copy: what is typed is kept if the app is unloaded
+  // while on another one (see expenseDraft), and taken up again on return.
+  let keepsDraft = $derived(!initialData && !template);
+
+  function saveDraft() {
+      if (!keepsDraft || document.visibilityState !== 'hidden') return;
+      // Being saved, it may well be sent: taken up again, it would be twice.
+      if (!isDirty || isLoading || leaving) {
+          expenseDraft.clear(kimpayId);
+          return;
+      }
+      expenseDraft.save(kimpayId, {
+          description, amount, icon, autoIcon: autoIcon !== null, date, payer, involved, currency,
+          kind, to, splitMode, splitValues, repeatEvery, notes,
+      });
+  }
+
+  function restoreDraft(draft: ExpenseDraft) {
+      ({ description, amount, icon, date, currency, kind, to, splitMode, splitValues, repeatEvery, notes } = draft);
+      if (draft.payer) payer = draft.payer;
+      if (draft.involved.length > 0) involved = draft.involved;
+      autoIcon = draft.autoIcon ? icon : null;
+      toasts.add($t('draft.restored'), 'info', 7000, { label: $t('draft.clear'), run: clearDraft });
+  }
+
+  /** "Clear", on the draft taken up again: an empty form. */
+  function clearDraft() {
+      expenseDraft.clear(kimpayId);
+      if (!alive) return;
+      description = "";
+      amount = "";
+      icon = DEFAULT_EXPENSE_EMOJI;
+      date = toLocalISODate();
+      payer = "";
+      involved = [];
+      kind = 'expense';
+      to = "";
+      repeatEvery = '';
+      notes = "";
+      filled = { amount: false, description: false };
+      scanApplied = null;
+      failedScan = null;
+      scanError = "";
+      seed();
   }
 
   onMount(() => {
@@ -344,7 +426,19 @@
 
       // A receipt picked from the expense list: read it right away.
       const receipt = initialData ? null : pendingReceipt.take();
-      if (receipt) scan(receipt);
+      if (receipt) {
+          scan(receipt);
+          return;
+      }
+
+      const draft = keepsDraft ? expenseDraft.read(kimpayId, participants.length > 0 ? participants.map((p) => p.id) : null) : null;
+      if (draft) restoreDraft(draft);
+
+      // The amount is always typed first: ready for it with a real keyboard (a
+      // phone's would cover the form), once the sheet has opened.
+      if (keepsDraft && !scanFirst && window.matchMedia('(pointer: fine)').matches) {
+          tick().then(() => { if (alive && view === 'main') amountInput?.focus(); });
+      }
   });
 
   // Leaving the page under the sheet (a reload, a link): same question as
@@ -366,10 +460,26 @@
   let isValid = $derived(
       isReimbursement
           ? amountValue > 0 && !!payer && !!to && to !== payer
-          : !!description && amountValue > 0 && !!payer && involved.length > 0 && splitCheck.valid
+          : !!description.trim() && amountValue > 0 && !!payer && involved.length > 0 && splitCheck.valid
   );
   // Expenses cannot be edited offline (only created).
   let isOfflineEdit = $derived(!!initialData?.id && offlineStore.isOffline);
+
+  let canSave = $derived(isValid && !isOfflineEdit && !isLoading && (!initialData || isDirty));
+
+  /** Enter in the last field: saved, when it can be. */
+  function saveOnEnter(e: KeyboardEvent) {
+      // Not while composing (Japanese...); with Ctrl, see the shortcut below.
+      if (e.key !== 'Enter' || e.isComposing || e.ctrlKey || e.metaKey || !canSave) return;
+      e.preventDefault();
+      save();
+  }
+
+  /** Enter in the amount: on to the description, or saved when there is none. */
+  function amountEntered() {
+      if (!isReimbursement) descriptionInput?.focus();
+      else if (canSave) save();
+  }
 
   let saveLabel = $derived.by(() => {
       if (isOfflineEdit) return $t('common.offline');
@@ -405,7 +515,7 @@
       const { remaining } = splitCheck;
       switch (splitMode) {
           case 'equal':
-              return perPerson ? `${$t('expense.split.equal_summary')} · ${perPerson}` : $t('expense.split.equal_summary');
+              return perPerson ? `${$t('expense.split.equal')} · ${perPerson}` : $t('expense.split.equal_summary');
           case 'shares':
               return splitCheck.valid ? $t('expense.split.shares_summary') : $t('expense.split.shares_invalid');
           case 'percent':
@@ -502,7 +612,7 @@
               notes: notes.trim(),
               kimpay: kimpayId,
           } : {
-              description,
+              description: description.trim(),
               amount: amountValue,
               currency,
               exchange_rate: await exchangeRate(),
@@ -510,6 +620,7 @@
               // Nobody is left out by a 0 share / amount / percent.
               involved: split.values ? involved.filter(id => (split.values![id] ?? 0) > 0) : involved,
               split,
+              is_reimbursement: false,
               is_income: isIncome,
               date: new Date(date).toISOString(),
               icon,
@@ -519,7 +630,8 @@
               ...repeatFields(),
           };
           // A reimbursement has no photo.
-          const photos = isReimbursement ? [] : newPhotos;
+          // The others are sent lighter (a scanned receipt is the camera's own file).
+          const photos = isReimbursement ? [] : await Promise.all(newPhotos.map((photo) => lighterPhoto(photo)));
 
           if (initialData?.id) {
                const id = initialData.id;
@@ -527,8 +639,10 @@
                const group = activeKimpay;
                // Photos added or removed cannot be put back: no "Undo" then.
                const undoable = photos.length === 0 && photosToDelete.length === 0 && !offlineStore.isOffline;
-               await group.updateExpense(id, expenseData, photos, photosToDelete);
-               if (undoable) {
+               const result = await group.updateExpense(id, expenseData, photos, photosToDelete);
+               if (result === 'queued') {
+                   toasts.success($t('toast.queued'));
+               } else if (undoable) {
                    const restored = $t('toast.expense_restored');
                    toasts.undoable($t('toast.expense_updated'), $t('common.undo'), async () => {
                        try {
@@ -544,8 +658,13 @@
                    toasts.success($t('toast.expense_updated'));
                }
           } else {
-               await activeKimpay.addExpense(expenseData, photos);
-               toasts.success($t(isReimbursement ? 'toast.reimbursement_added' : isIncome ? 'toast.income_added' : 'toast.expense_added'));
+               const result = await activeKimpay.addExpense(expenseData, photos);
+               toasts.success($t(
+                   // Not seen by the others yet: said as such.
+                   result === 'queued' ? (isReimbursement ? 'toast.queued' : 'toast.expense_queued')
+                   : isReimbursement ? 'toast.reimbursement_added' : isIncome ? 'toast.income_added' : 'toast.expense_added'
+               ));
+               if (keepsDraft) expenseDraft.clear(kimpayId);
           }
 
           haptic('success');
@@ -608,6 +727,17 @@
 
   const REPEAT_CHOICES = ['', ...REPEAT_FREQUENCIES] as const;
 
+  // One Tab stop (the choice), then the arrows. They only move: choosing
+  // closes the panel.
+  function moveInRadios(e: KeyboardEvent) {
+      const step = ({ ArrowDown: 1, ArrowRight: 1, ArrowUp: -1, ArrowLeft: -1 } as Record<string, number>)[e.key];
+      if (!step) return;
+      e.preventDefault();
+      const radios = [...(e.currentTarget as HTMLElement).querySelectorAll<HTMLElement>('[role="radio"]')];
+      const at = radios.indexOf(document.activeElement as HTMLElement);
+      radios[(at + step + radios.length) % radios.length]?.focus();
+  }
+
   function chooseRepeat(every: RepeatFrequency | '') {
       repeatEvery = every;
       closeView();
@@ -618,6 +748,11 @@
   let repeatedLater = $derived(!!initialData && (activeKimpay?.expenses ?? []).some((e) => e.repeat_of === initialData!.id));
 
   let amountInput = $state<HTMLInputElement | null>(null);
+  let descriptionInput = $state<HTMLInputElement | null>(null);
+  // The phone keyboard's Enter key says what it does.
+  $effect(() => {
+      if (amountInput) amountInput.enterKeyHint = isReimbursement ? 'done' : 'next';
+  });
 
   /** What changes from one expense to the next is cleared; who and when stay. */
   function resetForNext() {
@@ -630,6 +765,7 @@
       filled = { amount: false, description: false };
       scanApplied = null;
       scanError = "";
+      failedScan = null;
       // Exact amounts belonged to that expense; shares and percents still apply.
       if (splitMode === 'amounts') {
           splitMode = 'equal';
@@ -680,6 +816,8 @@
   /** The photo being read (shown full screen until the result comes back). */
   let scanning = $state<{ file: File; url: string } | null>(null);
   let scanError = $state("");
+  /** The photo that could not be read: kept with the expense, to try again. */
+  let failedScan = $state.raw<File | null>(null);
   /** Set once a scan filled the form: what to tell, and how to undo it. */
   let scanApplied = $state<{ suggestedFrom: string | null; snapshot: Snapshot } | null>(null);
   /** Fields filled by the scan, highlighted until edited. */
@@ -693,6 +831,7 @@
   async function scan(file: File) {
       const run = ++scanRun;
       scanError = "";
+      failedScan = null;
       scanning = { file, url: URL.createObjectURL(file) };
       try {
           const result = await readReceipt(file, $locale);
@@ -704,9 +843,16 @@
           console.error('OCR Error:', error);
           haptic('error');
           scanError = $t(scanErrorKey(error));
+          failedScan = file;
+          keepPhoto(file);
       } finally {
           if (run === scanRun) stopScanning();
       }
+  }
+
+  /** The receipt goes with the expense, once however many times it is read. */
+  function keepPhoto(photo: File) {
+      if (!newPhotos.includes(photo)) newPhotos = [...newPhotos, photo];
   }
 
   function cancelScan() {
@@ -721,6 +867,8 @@
 
   onDestroy(() => {
       alive = false;
+      // Closed (saved or discarded), not unloaded.
+      if (keepsDraft) expenseDraft.clear(kimpayId);
       if (scanning) URL.revokeObjectURL(scanning.url);
   });
 
@@ -735,7 +883,7 @@
       };
 
       description = result.description;
-      amount = String(result.amount);
+      amount = formatAmountField(result.amount, $locale);
       if (CURRENCY_CODES.includes(result.currency)) currency = result.currency;
       if (result.emoji) {
           icon = result.emoji;
@@ -743,8 +891,7 @@
       }
       // YYYY-MM-DD
       if (result.date) date = result.date;
-      // The receipt is kept with the expense.
-      newPhotos = [...newPhotos, photo];
+      keepPhoto(photo);
 
       // Same shop as a previous expense: suggest the same people (and split).
       const similar = findSimilarExpense(activeKimpay?.expenses ?? [], result.description);
@@ -791,6 +938,7 @@
     e.preventDefault();
     save(!initialData && !isReimbursement);
 }} />
+<svelte:document onvisibilitychange={saveDraft} />
 
 <!-- Only on the summary: a panel goes back with its chevron. -->
 {#snippet saveFooter()}
@@ -805,25 +953,15 @@
             </p>
         {:else if !initialData && !isReimbursement}
             <!-- Several in a row (after a trip): stays on the form. -->
-            <button
-                type="button"
-                onclick={() => save(true)}
-                disabled={isLoading}
-                class="flex min-h-9 w-full items-center justify-center rounded-control text-sm font-semibold text-primary transition-colors hover:bg-primary-soft disabled:opacity-50"
-            >
+            <Button variant="link-block" size="sm" onclick={() => save(true)} disabled={isLoading}>
                 {$t('expense.form.save_and_new')}
-            </button>
+            </Button>
         {/if}
         {#if initialData}
             <!-- Editing: back to the expense as it was, without a question. -->
-            <button
-                type="button"
-                onclick={() => seed()}
-                disabled={isLoading}
-                class="flex min-h-9 w-full items-center justify-center rounded-control text-sm font-semibold text-primary transition-colors hover:bg-primary-soft disabled:opacity-50"
-            >
+            <Button variant="link-block" size="sm" onclick={() => seed()} disabled={isLoading}>
                 {$t('expense.form.revert')}
-            </button>
+            </Button>
         {/if}
     </div>
 {/snippet}
@@ -850,6 +988,7 @@
         {:else if view === 'to'}
             <ParticipantSelector
                 participants={participants.filter((p) => p.id !== payer)}
+                members={participants}
                 selected={to ? [to] : []}
                 mode="single"
                 label={$t('expense.form.to_label')}
@@ -883,20 +1022,21 @@
             <Calendar bind:value={date} label={$t('expense.form.date_label')} onselect={closeView} />
         {:else if view === 'repeat'}
             <ListGroup>
-                <div role="radiogroup" aria-label={$t('expense.repeat.label')} class="divide-y divide-border">
+                <div role="radiogroup" aria-label={$t('expense.repeat.label')} tabindex="-1" onkeydown={moveInRadios} class="divide-y divide-border">
                     {#each REPEAT_CHOICES as every (every)}
-                        <button
-                            type="button"
+                        <ListRow
                             role="radio"
                             aria-checked={repeatEvery === every}
+                            tabindex={repeatEvery === every ? 0 : -1}
+                            title={$t(every ? `expense.repeat.${every}` : 'expense.repeat.never')}
                             onclick={() => chooseRepeat(every)}
-                            class="flex w-full min-h-14 items-center gap-3 px-4 py-3 text-left text-base font-medium transition-colors duration-150 first:rounded-t-[inherit] last:rounded-b-[inherit] hover:bg-muted/60 focus-ring-inset"
                         >
-                            <span class="flex-1">{$t(every ? `expense.repeat.${every}` : 'expense.repeat.never')}</span>
-                            {#if repeatEvery === every}
-                                <Check class="h-5 w-5 shrink-0 text-primary" />
-                            {/if}
-                        </button>
+                            {#snippet trailing()}
+                                {#if repeatEvery === every}
+                                    <Check class="h-5 w-5 shrink-0 text-primary" />
+                                {/if}
+                            {/snippet}
+                        </ListRow>
                     {/each}
                 </div>
             </ListGroup>
@@ -911,7 +1051,7 @@
                     maxlength={NOTES_MAX_LENGTH}
                     rows="5"
                     placeholder={$t('expense.note.placeholder')}
-                    class="w-full resize-none rounded-control border border-input bg-card px-3 py-2.5 text-base placeholder:text-muted-foreground focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring"
+                    class="w-full resize-none rounded-control border border-input bg-card px-3 py-2.5 text-base placeholder:text-muted-foreground"
                 ></textarea>
                 {@render done()}
             </div>
@@ -921,9 +1061,9 @@
 <!-- Editing, the sheet is first the expense to read: its save button
      shows once something changed. On computers, an expense open is a panel
      beside the list; a new one (or a copy) a window over the page. -->
-<Modal isOpen onClose={inPanel ? closeView : onClose} variant="sheet" panel={!!initialData} label={title} class={twoColumns ? 'md:min-h-[min(40rem,90dvh)] md:max-w-3xl' : ''} footer={(view === 'main' || twoColumns) && (!initialData || isDirty) ? saveFooter : undefined}>
+<Modal isOpen onClose={inPanel ? closeView : onClose} variant="sheet" panel={!!initialData} label={title} class={twoColumns ? 'wide:min-h-[min(40rem,90dvh)] wide:max-w-3xl' : ''} footer={(view === 'main' || twoColumns) && (!initialData || isDirty) ? saveFooter : undefined}>
     {#snippet header()}
-        <div class="flex items-center gap-1">
+        <div class="@container flex items-center gap-1">
             {#if view !== 'main' && !twoColumns}
                 <button
                     type="button"
@@ -939,7 +1079,7 @@
             <h2 class="min-w-0 flex-1 truncate text-xl font-bold {inPanel ? 'min-h-11 content-center' : ''}">{twoColumns ? $t('expense.add.short') : viewTitle}</h2>
             {#if view === 'main' || twoColumns}
                 {#if showScanButton}
-                    <ReceiptScanner onPick={scan} busy={!!scanning} disabled={isLoading} />
+                    <ReceiptScanner onPick={scan} busy={!!scanning} disabled={isLoading || offlineStore.isOffline} />
                 {/if}
             {/if}
             <!-- Not over a setting: closing would leave the whole form. -->
@@ -969,8 +1109,14 @@
                 <CircleAlert class="mt-0.5 h-5 w-5 shrink-0" />
                 <div class="min-w-0 flex-1 text-sm">
                     <p class="font-semibold">{$t('expense.form.scan_error')}</p>
-                    <p class="text-foreground/80">{scanError}</p>
+                    <p class="text-foreground/80">{scanError}{#if failedScan && newPhotos.includes(failedScan)}{` ${$t('expense.form.scan_kept')}`}{/if}</p>
                 </div>
+                {#if failedScan}
+                    {@const photo = failedScan}
+                    <Button variant="ghost" size="sm" class="-my-1 shrink-0 text-destructive hover:bg-destructive/10" onclick={() => scan(photo)} disabled={offlineStore.isOffline}>
+                        {$t('common.retry')}
+                    </Button>
+                {/if}
                 <button type="button" onclick={() => scanError = ""} class="-m-2 flex h-9 w-9 shrink-0 items-center justify-center rounded-control hover:bg-destructive/10" aria-label={$t('common.close')}>
                     <X class="h-4 w-4" />
                 </button>
@@ -998,7 +1144,7 @@
              it only from a tap), until the form is filled one way or another. -->
         {#if scanFirst && showScanButton && !scanApplied && !scanning && !amount && !description}
             <div transition:slide={{ duration: 150 }}>
-                <ReceiptScanner variant="action" onPick={scan} />
+                <ReceiptScanner variant="action" onPick={scan} disabled={offlineStore.isOffline} />
             </div>
         {/if}
 
@@ -1011,6 +1157,7 @@
             highlighted={filled.amount}
             describedby={missing && !isOfflineEdit ? 'save-missing' : undefined}
             oninput={() => filled.amount = false}
+            onenter={amountEntered}
         >
             {#snippet below()}
                 <CurrencySelect size="sm" bind:value={currency} />
@@ -1028,7 +1175,10 @@
                 id="description"
                 aria-describedby={missing && !isOfflineEdit ? 'save-missing' : undefined}
                 bind:value={description}
+                bind:ref={descriptionInput}
                 oninput={() => filled.description = false}
+                onkeydown={saveOnEnter}
+                enterkeyhint="done"
                 placeholder={isIncome ? $t('expense.form.income_desc_placeholder') : $t('expense.form.desc_placeholder')}
                 class={filled.description ? 'border-primary ring-2 ring-primary/40' : ''}
             />
@@ -1057,7 +1207,7 @@
       <div class="space-y-5" hidden={view !== 'main'}>
         <!-- Who: each line opens its panel. -->
         <ListGroup>
-            <SummaryRow label={payerLabel} invalid={!payerParticipant} changed={changed?.payer} onclick={() => openView('payer')}>
+            <SummaryRow id="setting-payer" label={payerLabel} invalid={!payerParticipant} changed={changed?.payer} onclick={() => openView('payer')}>
                 {#snippet lead()}
                     {#if payerParticipant}
                         <Avatar name={payerParticipant.name} record={payerParticipant} class="h-8 w-8 shrink-0 text-[0.6875rem]" />
@@ -1075,7 +1225,7 @@
                 {/if}
             </SummaryRow>
             {#if isReimbursement}
-                <SummaryRow label={$t('expense.form.to_label')} invalid={!toParticipant} onclick={() => openView('to')}>
+                <SummaryRow id="setting-to" label={$t('expense.form.to_label')} invalid={!toParticipant} onclick={() => openView('to')}>
                     {#snippet lead()}
                         {#if toParticipant}
                             <Avatar name={toParticipant.name} record={toParticipant} class="h-8 w-8 shrink-0 text-[0.6875rem]" />
@@ -1093,7 +1243,7 @@
                     {/if}
                 </SummaryRow>
             {:else}
-            <SummaryRow label={$t('expense.form.for_whom_label')} invalid={involved.length === 0} changed={changed?.involved} onclick={() => openView('involved')}>
+            <SummaryRow id="setting-involved" label={$t('expense.form.for_whom_label')} invalid={involved.length === 0} changed={changed?.involved} onclick={() => openView('involved')}>
                 {#snippet lead()}
                     {#if involvedParticipants.length > 0}
                         <span class="flex shrink-0 -space-x-2.5">
@@ -1108,7 +1258,7 @@
                 <span class="truncate">{involvedSummary}</span>
             </SummaryRow>
             {#if involved.length > 0}
-                <SummaryRow label={$t('expense.split.label')} icon={Split} invalid={!splitCheck.valid} changed={changed?.split} onclick={() => openView('split')}>
+                <SummaryRow id="setting-split" label={$t('expense.split.label')} icon={Split} invalid={!splitCheck.valid} changed={changed?.split} onclick={() => openView('split')}>
                     <span class="truncate">{splitSummary}</span>
                 </SummaryRow>
             {/if}
@@ -1133,8 +1283,8 @@
         {/if}
 
         <ListGroup>
-            <SummaryRow label={$t('expense.form.date_label')} icon={CalendarIcon} changed={changed?.date} onclick={() => openView('date')}>
-                <span class="truncate capitalize" data-testid="expense-date">{dateSummary}</span>
+            <SummaryRow id="setting-date" label={$t('expense.form.date_label')} icon={CalendarIcon} changed={changed?.date} onclick={() => openView('date')}>
+                <span class="block truncate first-letter:uppercase" data-testid="expense-date">{dateSummary}</span>
             </SummaryRow>
             {#if !isReimbursement}
                 <PhotoManager
@@ -1146,11 +1296,11 @@
                 />
             {/if}
             {#if canRepeat && !repeatedLater}
-                <SummaryRow label={$t('expense.repeat.label')} icon={Repeat} changed={changed?.repeat} onclick={() => openView('repeat')}>
+                <SummaryRow id="setting-repeat" label={$t('expense.repeat.label')} icon={Repeat} changed={changed?.repeat} onclick={() => openView('repeat')}>
                     <span class="truncate">{repeatSummary}</span>
                 </SummaryRow>
             {/if}
-            <SummaryRow label={$t('expense.note.label')} icon={StickyNote} changed={changed?.notes} onclick={() => openView('note')}>
+            <SummaryRow id="setting-note" label={$t('expense.note.label')} icon={StickyNote} changed={changed?.notes} onclick={() => openView('note')}>
                 {#if notes.trim()}
                     <span class="truncate">{notes.trim().split('\n')[0]}</span>
                 {:else}
@@ -1193,7 +1343,7 @@
 
     <!-- Reading a receipt: the photo, full screen, until the result comes back. -->
     {#if scanning}
-        <div class="fixed inset-0 z-50 flex flex-col items-center justify-center gap-6 bg-background/95 p-6 backdrop-blur-sm" role="status" aria-live="polite">
+        <div class="fixed inset-0 z-popover flex flex-col items-center justify-center gap-6 bg-background/95 p-6 backdrop-blur-sm" role="status" aria-live="polite">
             <div class="relative max-h-[50dvh] max-w-xs overflow-hidden rounded-card border shadow-xl">
                 <img src={scanning.url} alt="" class="max-h-[50dvh] w-full object-contain" />
                 <span class="animate-scan-line absolute inset-x-0 h-0.5 bg-primary shadow-[0_0_12px_2px] shadow-primary/60" aria-hidden="true"></span>

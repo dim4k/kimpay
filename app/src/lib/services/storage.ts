@@ -20,6 +20,7 @@ export interface PendingAction {
     kimpayId: string;
     attempts?: number; // Failed replays so far (transient server errors)
     retryAt?: number; // Not replayed before this time (ms) after such a failure
+    refusedAt?: number; // Refused by the server (ms): kept, but only replayed when asked
 }
 
 const { KIMPAY_DATA_PREFIX, OWNER_KEY_PREFIX, OFFLINE_QUEUE, LEGACY_MY_KIMPAYS } = STORAGE_KEYS;
@@ -188,6 +189,10 @@ export const storageService = {
         try {
             await del(`${KIMPAY_DATA_PREFIX}${kimpayId}`);
             await del(`${OWNER_KEY_PREFIX}${kimpayId}`);
+            // Refused actions are only shown in their group: nowhere anymore.
+            await update<PendingAction[]>(OFFLINE_QUEUE, (queue = []) =>
+                queue.filter((a) => !a.refusedAt || a.kimpayId !== kimpayId),
+            );
         } catch (e) {
             console.error("Failed to remove kimpay", e);
         }
@@ -240,6 +245,21 @@ export const storageService = {
         }
     },
 
+    /**
+     * Refused actions, to replay after all: as if never tried, in their
+     * original place in the queue. Throws when it cannot be stored.
+     */
+    requeueActions: async (actionIds: readonly string[]) => {
+        await update<PendingAction[]>(OFFLINE_QUEUE, (queue = []) =>
+            queue.map((a) => {
+                if (!actionIds.includes(a.id)) return a;
+                const { attempts: _attempts, retryAt: _retryAt, refusedAt: _refusedAt, ...action } = a;
+                return action;
+            }),
+        );
+    },
+
+    /** Every action not done yet, in order: waiting, or refused (`refusedAt`). */
     getPendingActions: async (): Promise<PendingAction[]> => {
         try {
             return (await get<PendingAction[]>(OFFLINE_QUEUE)) || [];

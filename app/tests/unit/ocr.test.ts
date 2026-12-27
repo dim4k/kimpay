@@ -2,6 +2,8 @@ import { describe, it, expect, vi } from 'vitest';
 
 // The scanner calls PocketBase: not needed to explain its errors.
 vi.mock('#lib/pocketbase.js', () => ({ pb: {} }));
+// Node has no `onLine`, which would read as offline.
+vi.stubGlobal('navigator', { onLine: true });
 
 import { scanErrorKey } from '../../src/lib/services/ocr';
 import { pendingReceipt } from '../../src/lib/stores/pendingReceipt';
@@ -12,6 +14,10 @@ describe('services/ocr', () => {
             expect(scanErrorKey({ status: 401 })).toBe('expense.form.scan_login_required_desc');
             expect(scanErrorKey({ status: 429 })).toBe('expense.form.scan_rate_limited');
             expect(scanErrorKey({ status: 422 })).toBe('expense.form.scan_unreadable');
+        });
+
+        it('says when the network is to blame', () => {
+            expect(scanErrorKey({ status: 0 })).toBe('error.network');
         });
 
         it('falls back to a generic message', () => {

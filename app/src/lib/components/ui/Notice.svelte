@@ -1,6 +1,6 @@
 <script lang="ts">
     import { CircleCheck } from "@lucide/svelte";
-    import { slide } from 'svelte/transition';
+    import { slide } from '#lib/transitions.js';
 
     /** Success message shown in place of a completed form. */
     let { title, description }: { title: string; description: string } = $props();
@@ -10,6 +10,6 @@
     <CircleCheck class="h-5 w-5 shrink-0" />
     <div class="text-sm">
         <p class="font-medium">{title}</p>
-        <p class="text-xs opacity-90">{description}</p>
+        <p class="text-xs">{description}</p>
     </div>
 </div>

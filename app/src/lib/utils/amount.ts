@@ -16,6 +16,15 @@ export function parseDecimal(text: string): number {
     return parseFloat(text.replace(',', '.')) || 0;
 }
 
+/** An amount of money to show in such a field: "12", or "12,50" with its cents in full. */
+export function formatAmountField(value: number, locale: string): string {
+    return value.toLocaleString(locale, {
+        useGrouping: false,
+        minimumFractionDigits: Number.isInteger(value) ? 0 : 2,
+        maximumFractionDigits: 2,
+    });
+}
+
 /** A value to show in such a field, with the decimal separator of the language. */
 export function formatDecimal(value: number | undefined, locale: string): string {
     if (value === undefined || !Number.isFinite(value)) return '';

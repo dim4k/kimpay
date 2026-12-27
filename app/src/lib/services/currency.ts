@@ -81,22 +81,41 @@ function getTodayDate(): string {
     return new Date().toISOString().slice(0, 10);
 }
 
+/** Rates kept under this key, null when missing or unreadable. */
+function readRates(key: string): RatesCache | null {
+    try {
+        const cached = localStorage.getItem(key);
+        const parsed = cached ? (JSON.parse(cached) as RatesCache) : null;
+        return parsed?.rates ? parsed : null;
+    } catch {
+        return null;
+    }
+}
+
 /**
  * Get cached rates for today, if available
  */
 function getCachedRates(): RatesCache | null {
-    const today = getTodayDate();
-    const cacheKey = `${CACHE_KEY_PREFIX}${today}`;
+    return readRates(`${CACHE_KEY_PREFIX}${getTodayDate()}`);
+}
 
+/**
+ * The last rates loaded on this device, whatever their day, or null. A little
+ * old, they are worth far more than none (offline, rates API down).
+ */
+export function lastKnownRates(): Record<string, number> | null {
     try {
-        const cached = localStorage.getItem(cacheKey);
-        if (cached) {
-            return JSON.parse(cached) as RatesCache;
+        const keys = Array.from({ length: localStorage.length }, (_, i) => localStorage.key(i))
+            .filter((key): key is string => !!key?.startsWith(CACHE_KEY_PREFIX))
+            .sort()
+            .reverse();
+        for (const key of keys) {
+            const cached = readRates(key);
+            if (cached) return cached.rates;
         }
     } catch {
-        // Ignore parse errors
+        // No storage
     }
-
     return null;
 }
 
@@ -107,14 +126,6 @@ function setCachedRates(rates: Record<string, number>): void {
     const today = getTodayDate();
     const cacheKey = `${CACHE_KEY_PREFIX}${today}`;
 
-    // Clean old cache entries
-    for (let i = localStorage.length - 1; i >= 0; i--) {
-        const key = localStorage.key(i);
-        if (key?.startsWith(CACHE_KEY_PREFIX) && key !== cacheKey) {
-            localStorage.removeItem(key);
-        }
-    }
-
     try {
         localStorage.setItem(
             cacheKey,
@@ -123,6 +134,14 @@ function setCachedRates(rates: Record<string, number>): void {
                 rates,
             }),
         );
+
+        // Clean old cache entries, once the new one is kept
+        for (let i = localStorage.length - 1; i >= 0; i--) {
+            const key = localStorage.key(i);
+            if (key?.startsWith(CACHE_KEY_PREFIX) && key !== cacheKey) {
+                localStorage.removeItem(key);
+            }
+        }
     } catch {
         // Ignore storage errors (quota, etc.)
     }
@@ -141,7 +160,7 @@ async function fetchRatesFromAPI(
         const response = await fetch(`${API_PRIMARY}/${code}.min.json`);
         if (response.ok) {
             const data = await response.json();
-            return data[code] as Record<string, number>;
+            if (data[code]) return data[code] as Record<string, number>;
         }
     } catch {
         // Fall through to fallback
@@ -154,14 +173,26 @@ async function fetchRatesFromAPI(
     }
 
     const data = await response.json();
+    if (!data[code]) throw new Error(`No exchange rates for ${baseCurrency}`);
     return data[code] as Record<string, number>;
 }
 
 /**
- * Get exchange rates (from cache or API)
+ * Get exchange rates (from cache or API), or the last known ones when today's
+ * cannot be loaded. Rejects only when this device never had any.
  * Base currency is EUR for simplicity
  */
 export async function getExchangeRates(): Promise<Record<string, number>> {
+    try {
+        return await getTodaysRates();
+    } catch (e) {
+        const known = lastKnownRates();
+        if (known) return known;
+        throw e;
+    }
+}
+
+async function getTodaysRates(): Promise<Record<string, number>> {
     // Check cache first
     const cached = getCachedRates();
     if (cached) {
@@ -208,6 +239,7 @@ function getHistoricalRates(day: string): Promise<Record<string, number> | null>
 
 /** Rate to convert an amount from `from` to `to`, given EUR-based rates (0 if unknown). */
 export function rateBetween(from: string, to: string, rates: Record<string, number>): number {
+    if (from.toLowerCase() === to.toLowerCase()) return 1;
     const fromRate = from.toLowerCase() === "eur" ? 1 : rates[from.toLowerCase()];
     const toRate = to.toLowerCase() === "eur" ? 1 : rates[to.toLowerCase()];
     return fromRate && toRate ? toRate / fromRate : 0;
@@ -216,7 +248,8 @@ export function rateBetween(from: string, to: string, rates: Record<string, numb
 /**
  * Exchange rate from `from` to `to` on a given day ("YYYY-MM-DD"), used to
  * freeze the value of an expense at its date. Falls back to today's rates
- * (cached or fetched), and returns 0 when no rate can be found (offline).
+ * (cached or fetched), and returns 0 when no rate can be found (offline):
+ * older rates are not frozen, better ones will come.
  */
 export async function getExchangeRateAt(from: string, to: string, day: string): Promise<number> {
     if (from === to) return 1;
@@ -228,7 +261,7 @@ export async function getExchangeRateAt(from: string, to: string, day: string): 
     }
 
     try {
-        return rateBetween(from, to, await getExchangeRates());
+        return rateBetween(from, to, await getTodaysRates());
     } catch {
         return 0;
     }
@@ -245,8 +278,14 @@ export function hasRatesInCache(): boolean {
 // Conversion & Formatting
 // =============================================================================
 
+/** Whether an amount can be converted from one currency to another. */
+export function hasRate(from: string, to: string, rates: Record<string, number>): boolean {
+    return rateBetween(from, to, rates) > 0;
+}
+
 /**
- * Convert amount from one currency to another
+ * Convert amount from one currency to another, or null when a rate is
+ * missing: never 1 for 1, which would invent an amount (¥5,000 as €5,000).
  * Rates are relative to EUR
  */
 export function convert(
@@ -254,7 +293,7 @@ export function convert(
     fromCurrency: string,
     toCurrency: string,
     rates: Record<string, number>,
-): number {
+): number | null {
     if (fromCurrency === toCurrency) {
         return amount;
     }
@@ -266,12 +305,7 @@ export function convert(
     const fromRate = fromCode === "eur" ? 1 : rates[fromCode];
     const toRate = toCode === "eur" ? 1 : rates[toCode];
 
-    if (fromRate === undefined || toRate === undefined) {
-        if (import.meta.env.DEV) {
-            console.warn(`Missing rate for ${fromCurrency} or ${toCurrency}`);
-        }
-        return amount;
-    }
+    if (!fromRate || !toRate) return null;
 
     // Convert: amount in FROM -> EUR -> TO
     const amountInEur = amount / fromRate;
@@ -282,9 +316,6 @@ export function convert(
     return Math.round(result * Math.pow(10, decimals)) / Math.pow(10, decimals);
 }
 
-/**
- * Get currency symbol
- */
 /**
  * Currency name in the given language (e.g. "dollar des États-Unis"),
  * falling back to the English name.
@@ -300,6 +331,9 @@ export function getCurrencyName(currencyCode: string, locale: string): string {
     return CURRENCIES[code]?.name ?? code;
 }
 
+/**
+ * Get currency symbol
+ */
 export function getSymbol(currencyCode: string): string {
     return CURRENCIES[currencyCode.toUpperCase()]?.symbol ?? currencyCode;
 }

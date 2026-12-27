@@ -102,6 +102,13 @@ describe('groupStats', () => {
         expect(stats.reimbursementCount).toBe(1);
     });
 
+    it('leaves out an expense in a currency without rate', () => {
+        const yen = expense({ icon: '🍕', amount: 5000, currency: 'JPY' });
+        expect(spendingByCategory([yen], 'EUR', {})).toEqual([]);
+        expect(() => groupStats([yen, expense({})], 'EUR', {})).not.toThrow();
+        expect(categoryDetail([yen, expense({ icon: '🍕', amount: 12 })], 'FOOD', 'EUR', {}, ids).total).toBe(12);
+    });
+
     it('stays empty without expenses', () => {
         expect(groupStats([], 'EUR', {})).toMatchObject({ days: 0, perDay: 0, biggest: null, topPayer: null, expenseCount: 0 });
     });

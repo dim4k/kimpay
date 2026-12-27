@@ -2,7 +2,7 @@
   import { Check, ChevronDown, Menu, WifiOff, LayoutDashboard } from "@lucide/svelte";
   import Logo from "#lib/components/ui/Logo.svelte";
   import { t } from '#lib/i18n.js';
-  import { slide } from 'svelte/transition';
+  import { slide } from '#lib/transitions.js';
   import { activeKimpayGlobal } from '#lib/stores/activeKimpayGlobal.svelte.js';
   import { recentsStore } from '#lib/stores/recents.svelte.js';
   import { archiveStore } from '#lib/stores/archive.svelte.js';
@@ -29,6 +29,9 @@
   let switcherButton = $state<HTMLElement>();
   let profileButton = $state<HTMLElement>();
   let showOfflineHelp = $state(false);
+  // Asks first when a name typed in the profile is not saved.
+  let profilePanel = $state<ReturnType<typeof ProfilePanel>>();
+  const closeProfile = () => (profilePanel ? profilePanel.requestClose() : profileMenu.close());
 
   // Only show Kimpay context if we are actually on a /k/[id] route
   let isInKimpayContext = $derived(page.url.pathname.startsWith('/k/'));
@@ -48,21 +51,33 @@
     isSwitcherOpen = false;
     isArchiveOpen = false;
   });
+
+  // Past the header and the rail of tabs (keyboard). The page can only be
+  // focused for that: otherwise any click in it would do it.
+  function skipToContent(e: MouseEvent) {
+    e.preventDefault();
+    const content = document.getElementById('content');
+    if (!content) return;
+    content.tabIndex = -1;
+    content.addEventListener('blur', () => content.removeAttribute('tabindex'), { once: true });
+    content.focus();
+  }
 </script>
 
 {#snippet switcherRow(k: RecentKimpay, currentId: string)}
   {@const isCurrent = k.id === currentId}
-  <a
+  <ListRow
+    title={k.name}
     href="/k/{k.id}"
     data-sveltekit-preload-data="false"
     onclick={() => { haptic('light'); isSwitcherOpen = false; }}
     aria-current={isCurrent ? 'page' : undefined}
-    class="flex min-h-14 items-center gap-3 px-4 py-2 transition-colors duration-150 first:rounded-t-[inherit] last:rounded-b-[inherit] focus-ring-inset hover:bg-muted/60 {isCurrent ? 'bg-muted/60' : ''}"
+    selected={isCurrent}
+    class="py-2"
   >
-    <IconTile size="sm">{k.icon || DEFAULT_GROUP_ICON}</IconTile>
-    <span class="flex-1 truncate text-base font-medium">{k.name}</span>
-    {#if isCurrent}<Check class="h-4 w-4 shrink-0 text-primary" />{/if}
-  </a>
+    {#snippet lead()}<IconTile size="sm">{k.icon || DEFAULT_GROUP_ICON}</IconTile>{/snippet}
+    {#snippet trailing()}{#if isCurrent}<Check class="h-4 w-4 shrink-0 text-primary" />{/if}{/snippet}
+  </ListRow>
 {/snippet}
 
 {#snippet groupSwitcher(currentId: string)}
@@ -78,7 +93,7 @@
           type="button"
           onclick={() => isArchiveOpen = !isArchiveOpen}
           aria-expanded={isArchiveOpen}
-          class="flex items-center gap-1.5 px-1 text-sm font-medium text-muted-foreground transition-colors hover:text-foreground"
+          class="relative flex items-center gap-1.5 px-1 text-sm font-medium text-muted-foreground transition-colors after:absolute after:-inset-x-2 after:-inset-y-2.5 hover:text-foreground"
         >
           <ChevronDown class="h-4 w-4 transition-transform {isArchiveOpen ? 'rotate-180' : ''}" />
           {$t('home.archive.title', { count: String(archivedKimpays.length) })}
@@ -100,19 +115,27 @@
   </div>
 {/snippet}
 
-<header
-  class="sticky top-0 z-40 border-b bg-card/90 backdrop-blur-md"
-  style="margin-right: calc(100% - 100vw); padding-right: calc(100vw - 100%);"
->
+<!-- A container: with the text so enlarged that the group's name has no room
+     left, the logo goes (the list of groups, behind the name, leads home too). -->
+<header class="@container sticky top-0 z-header border-b bg-card/90 backdrop-blur-md">
+  {#if isInKimpayContext}
+    <a
+      href="#content"
+      onclick={skipToContent}
+      class="sr-only focus:not-sr-only focus:absolute focus:left-4 focus:top-1.5 focus:z-raised focus:flex focus:h-11 focus:items-center focus:rounded-control focus:bg-primary focus:px-4 focus:text-sm focus:font-semibold focus:text-primary-foreground"
+    >
+      {$t('nav.skip')}
+    </a>
+  {/if}
   <!-- Computers: across the window, the logo over the rail of tabs. -->
-  <div class="mx-auto flex h-14 max-w-2xl items-center gap-2 px-4 md:max-w-none md:pl-6 md:pr-5">
+  <div class="mx-auto flex h-14 max-w-2xl items-center gap-2 px-4 wide:max-w-none wide:pl-6 wide:pr-5 @max-[17rem]:gap-1 @max-[17rem]:px-2">
     {#if currentKimpay}
       <!-- Inside a group: the logo leads home, the title switches groups.
            No back chevron: the group's pages are tabs, not a history. -->
       <a
         href="/"
         onclick={() => haptic('light')}
-        class="-ml-1.5 flex h-11 w-11 shrink-0 items-center justify-center rounded-control transition-colors hover:bg-muted"
+        class="-ml-1.5 flex h-11 w-11 shrink-0 @max-[17rem]:hidden items-center justify-center rounded-control transition-colors hover:bg-muted"
         aria-label={$t('my_kimpays.title')}
         title={$t('my_kimpays.title')}
       >
@@ -148,20 +171,20 @@
       <button
         onclick={() => showOfflineHelp = true}
         class="flex h-8 shrink-0 items-center gap-1.5 rounded-full border bg-muted px-3 text-xs font-medium text-muted-foreground transition-colors hover:text-foreground"
-        title={$t('offline.modal.title')}
+        title={$t(offlineStore.serverDown ? 'offline.server_title' : 'offline.modal.title')}
       >
         <WifiOff class="h-3.5 w-3.5" />
-        {$t('common.offline')}
+        <span class="@max-[17rem]:sr-only">{$t('common.offline')}</span>
       </button>
     {/if}
 
     <div class="shrink-0">
       <button
         bind:this={profileButton}
-        onclick={() => profileMenu.toggle()}
+        onclick={() => (profileMenu.isOpen ? closeProfile() : profileMenu.open())}
         class="flex h-11 w-11 items-center justify-center rounded-full transition-colors hover:bg-muted"
-        title={$t('nav.menu')}
-        aria-label={$t('nav.menu')}
+        title={$t('profile.title')}
+        aria-label={$t('profile.title')}
         aria-haspopup="dialog"
         aria-expanded={profileMenu.isOpen}
       >
@@ -184,8 +207,8 @@
     {@render groupSwitcher(currentKimpay.id)}
   </Modal>
 {/if}
-<Modal isOpen={profileMenu.isOpen} onClose={() => profileMenu.close()} variant="sheet" anchor={profileButton} align="end" label={$t('profile.title')}>
-  <ProfilePanel onClose={() => profileMenu.close()} />
+<Modal isOpen={profileMenu.isOpen} onClose={closeProfile} variant="sheet" anchor={profileButton} align="end" label={$t('profile.title')}>
+  <ProfilePanel bind:this={profilePanel} onClose={() => profileMenu.close()} />
 </Modal>
 
 <OfflineHelpModal isOpen={showOfflineHelp} onClose={() => showOfflineHelp = false} />

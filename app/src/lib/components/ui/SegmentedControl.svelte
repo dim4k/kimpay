@@ -32,7 +32,7 @@
     }
 </script>
 
-<div role="radiogroup" aria-label={label} tabindex="-1" {onkeydown} class={cn("grid gap-1 rounded-full bg-muted p-1", className)} style="grid-template-columns: repeat({options.length}, minmax({fit ? 'max-content' : '0'}, 1fr));">
+<div role="radiogroup" aria-label={label} tabindex="-1" {onkeydown} class={cn("grid gap-1 rounded-full bg-muted p-1", fit && "[scrollbar-width:none] max-w-full overflow-x-auto", className)} style="grid-template-columns: repeat({options.length}, minmax({fit ? 'max-content' : '0'}, 1fr));">
     {#each options as option (option.value)}
         <button
             type="button"
@@ -41,7 +41,7 @@
             aria-checked={value === option.value}
             tabindex={value === option.value ? 0 : -1}
             onclick={() => select(option.value)}
-            class="h-9 truncate rounded-full px-2 text-sm font-semibold transition-colors duration-150 focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-ring {value === option.value ? 'bg-card text-foreground shadow-sm' : 'text-muted-foreground hover:text-foreground'}"
+            class="h-9 truncate rounded-full px-2 text-sm font-semibold transition-colors duration-150 {value === option.value ? 'bg-card text-foreground shadow-sm' : 'text-muted-foreground hover:text-foreground'}"
         >
             {option.label}
         </button>

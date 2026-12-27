@@ -1,6 +1,6 @@
 <script lang="ts">
     import { CircleAlert } from "@lucide/svelte";
-    import { slide } from 'svelte/transition';
+    import { slide } from '#lib/transitions.js';
 
     /**
      * Inline form error, rendered only when there is a message. `id`: for the

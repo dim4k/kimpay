@@ -1,5 +1,5 @@
 import { test, expect } from '@playwright/test';
-import { createKimpay, dismissInstallPrompt, switchIdentity } from './test-utils';
+import { addsMember, createKimpay, dismissInstallPrompt, switchIdentity } from './test-utils';
 
 test.describe('Balance & Debts', () => {
 
@@ -12,8 +12,8 @@ test.describe('Balance & Debts', () => {
     // Add another participant (required to have someone to owe/be owed by)
     const url = page.url();
     await page.goto(url.replace(/\/?$/, '/members'));
-    await page.getByPlaceholder('Add a name').fill('Other');
-    await page.getByRole('button', { name: /add/i }).click();
+    await page.getByRole('textbox', { name: 'Add a name' }).fill('Other');
+    await addsMember(page, page.getByRole('button', { name: /add/i }));
     await expect(page.getByText('Other', { exact: true })).toBeVisible();
 
     // Navigate to balance page
@@ -28,8 +28,8 @@ test.describe('Balance & Debts', () => {
     const url = page.url();
     await page.goto(url.replace(/\/?$/, '/members'));
 
-    await page.getByPlaceholder('Add a name').fill('Debtor');
-    await page.getByRole('button', { name: /add/i }).click();
+    await page.getByRole('textbox', { name: 'Add a name' }).fill('Debtor');
+    await addsMember(page, page.getByRole('button', { name: /add/i }));
     await expect(page.getByText('Debtor', { exact: true })).toBeVisible();
 
     // 2. Add expense paid by Payer (me), shared with both
@@ -57,8 +57,8 @@ test.describe('Balance & Debts', () => {
     const url = page.url();
     await page.goto(url.replace(/\/?$/, '/members'));
 
-    await page.getByPlaceholder('Add a name').fill('Rich Person');
-    await page.getByRole('button', { name: /add/i }).click();
+    await page.getByRole('textbox', { name: 'Add a name' }).fill('Rich Person');
+    await addsMember(page, page.getByRole('button', { name: /add/i }));
     await expect(page.getByText('Rich Person', { exact: true })).toBeVisible();
 
     // 2. Switch identity to Rich Person so they pay
@@ -88,8 +88,8 @@ test.describe('Balance & Debts', () => {
   test('Records part of what is owed', async ({ page }) => {
     const url = page.url();
     await page.goto(url.replace(/\/?$/, '/members'));
-    await page.getByPlaceholder('Add a name').fill('Debtor');
-    await page.getByRole('button', { name: /add/i }).click();
+    await page.getByRole('textbox', { name: 'Add a name' }).fill('Debtor');
+    await addsMember(page, page.getByRole('button', { name: /add/i }));
     await expect(page.getByText('Debtor', { exact: true })).toBeVisible();
 
     await page.getByRole('link', { name: /expenses/i }).click();
@@ -146,8 +146,8 @@ test.describe('Balance & Debts', () => {
   test('Where the money went: a sheet per category, then its expenses', async ({ page }) => {
     const url = page.url();
     await page.goto(url.replace(/\/?$/, '/members'));
-    await page.getByPlaceholder('Add a name').fill('Debtor');
-    await page.getByRole('button', { name: /add/i }).click();
+    await page.getByRole('textbox', { name: 'Add a name' }).fill('Debtor');
+    await addsMember(page, page.getByRole('button', { name: /add/i }));
     await expect(page.getByText('Debtor', { exact: true })).toBeVisible();
 
     await page.getByRole('link', { name: /expenses/i }).click();
@@ -184,8 +184,8 @@ test.describe('Balance & Debts', () => {
   test('The currency of the page is chosen in a sheet, with a search', async ({ page }) => {
     const url = page.url();
     await page.goto(url.replace(/\/?$/, '/members'));
-    await page.getByPlaceholder('Add a name').fill('Debtor');
-    await page.getByRole('button', { name: /add/i }).click();
+    await page.getByRole('textbox', { name: 'Add a name' }).fill('Debtor');
+    await addsMember(page, page.getByRole('button', { name: /add/i }));
     await expect(page.getByText('Debtor', { exact: true })).toBeVisible();
 
     await page.getByRole('link', { name: /expenses/i }).click();

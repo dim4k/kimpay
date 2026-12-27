@@ -66,7 +66,7 @@
         {placeholder}
         aria-invalid={invalid}
         aria-describedby={describedby}
-        class="w-full rounded-card bg-transparent text-center text-5xl font-bold tracking-tight tabular-nums outline-hidden transition-shadow placeholder:text-muted-foreground/40 focus-visible:ring-2 focus-visible:ring-ring/40 {highlighted ? 'ring-2 ring-primary/40' : ''} {invalid ? 'text-destructive' : ''}"
+        class="w-full rounded-card bg-transparent text-center text-5xl font-bold tracking-tight tabular-nums outline-hidden transition-shadow placeholder:text-muted-foreground/70 focus-visible:ring-2 focus-visible:ring-ring {highlighted ? 'ring-2 ring-primary/40' : ''} {invalid ? 'text-destructive' : ''}"
     />
     {#if below}
         <div class="flex items-center justify-center gap-2">

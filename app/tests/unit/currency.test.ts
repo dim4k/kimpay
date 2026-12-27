@@ -9,8 +9,13 @@ import {
     formatAmountCompact,
     getCurrencyName,
     guessCurrency,
-    hasRatesInCache
+    getExchangeRateAt,
+    getExchangeRates,
+    hasRate,
+    hasRatesInCache,
+    lastKnownRates
 } from '../../src/lib/services/currency';
+import { STORAGE_KEYS } from '../../src/lib/constants';
 
 // Silence console.warn during tests (e.g., "Missing rate for EUR or XYZ")
 beforeEach(() => {
@@ -100,9 +105,12 @@ describe('services/currency', () => {
             expect(Number.isInteger(result)).toBe(true);
         });
 
-        it('should return original amount when rate is missing', () => {
-            const result = convert(100, 'EUR', 'XYZ', mockRates);
-            expect(result).toBe(100);
+        it('invents no amount when a rate is missing', () => {
+            expect(convert(5000, 'JPY', 'EUR', {})).toBeNull();
+            expect(convert(100, 'EUR', 'XYZ', mockRates)).toBeNull();
+            expect(hasRate('JPY', 'EUR', {})).toBe(false);
+            expect(hasRate('JPY', 'EUR', mockRates)).toBe(true);
+            expect(hasRate('XYZ', 'XYZ', {})).toBe(true);
         });
 
         it('should be case-insensitive for currency codes', () => {
@@ -195,7 +203,7 @@ describe('services/currency', () => {
                 setItem: (key: string, value: string) => { store[key] = value; },
                 removeItem: (key: string) => { delete store[key]; },
                 clear: () => { Object.keys(store).forEach(k => delete store[k]); },
-                length: Object.keys(store).length,
+                get length() { return Object.keys(store).length; },
                 key: (i: number) => Object.keys(store)[i] || null
             });
         });
@@ -206,6 +214,29 @@ describe('services/currency', () => {
 
         it('should return false when cache is empty', () => {
             expect(hasRatesInCache()).toBe(false);
+        });
+
+        const keep = (date: string, rates: Record<string, number>) =>
+            localStorage.setItem(`${STORAGE_KEYS.RATES_CACHE_PREFIX}${date}`, JSON.stringify({ date, rates }));
+
+        it('takes the last known rates when today\'s cannot be loaded', async () => {
+            vi.stubGlobal('fetch', vi.fn().mockRejectedValue(new Error('offline')));
+            await expect(getExchangeRates()).rejects.toThrow();
+
+            keep('2026-01-02', { jpy: 150 });
+            keep('2026-03-04', { jpy: 160 });
+            expect(lastKnownRates()).toEqual({ jpy: 160 });
+            expect(await getExchangeRates()).toEqual({ jpy: 160 });
+            // Good enough for a total, not to be frozen in an expense.
+            expect(await getExchangeRateAt('JPY', 'EUR', '2999-01-01')).toBe(0);
+        });
+
+        it('replaces them once today\'s are loaded', async () => {
+            keep('2026-01-02', { jpy: 150 });
+            vi.stubGlobal('fetch', vi.fn().mockResolvedValue({ ok: true, json: () => Promise.resolve({ eur: { jpy: 170 } }) }));
+            expect(await getExchangeRates()).toEqual({ jpy: 170 });
+            expect(localStorage.length).toBe(1);
+            expect(lastKnownRates()).toEqual({ jpy: 170 });
         });
     });
 });

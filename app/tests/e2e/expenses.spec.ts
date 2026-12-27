@@ -1,5 +1,5 @@
 import { test, expect } from '@playwright/test';
-import { createKimpay, dismissInstallPrompt } from './test-utils';
+import { addsMember, createKimpay, dismissInstallPrompt } from './test-utils';
 
 test.describe('Expense Management', () => {
 
@@ -76,7 +76,7 @@ test.describe('Expense Management', () => {
     // Nothing found: said so.
     await page.getByRole('button', { name: 'Choose an emoji' }).click();
     await picker.getByRole('searchbox').fill('zzzz');
-    await expect(picker.getByText('No emoji for “zzzz”')).toBeVisible();
+    await expect(picker.getByRole('status').filter({ hasText: 'No emoji for “zzzz”' })).toHaveCount(1);
   });
 
   test('The bar shrinks to the day in view when the list scrolls', async ({ page, isMobile }) => {
@@ -121,8 +121,8 @@ test.describe('Expense Management', () => {
     const url = page.url();
     await page.goto(url.replace(/\/?$/, '/members'));
 
-    await page.getByPlaceholder('Add a name').fill('Alice');
-    await page.getByRole('button', { name: /add/i }).click();
+    await page.getByRole('textbox', { name: 'Add a name' }).fill('Alice');
+    await addsMember(page, page.getByRole('button', { name: /add/i }));
     await expect(page.getByText('Alice', { exact: true })).toBeVisible();
 
     // 2. Go back to Add Expense using explicit navigation to be safe

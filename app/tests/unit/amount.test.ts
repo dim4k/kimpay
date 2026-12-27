@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { formatDecimal, parseDecimal, sanitizeDecimal } from '../../src/lib/utils/amount';
+import { formatAmountField, formatDecimal, parseDecimal, sanitizeDecimal } from '../../src/lib/utils/amount';
 
 describe('decimal fields', () => {
     it('keeps digits and one separator, two decimals', () => {
@@ -21,5 +21,11 @@ describe('decimal fields', () => {
         expect(formatDecimal(10.5, 'fr')).toBe('10,5');
         expect(formatDecimal(1234.5, 'en')).toBe('1234.5');
         expect(formatDecimal(undefined, 'en')).toBe('');
+    });
+
+    it('shows an amount to edit with all its cents, or none', () => {
+        expect(formatAmountField(12.5, 'fr')).toBe('12,50');
+        expect(formatAmountField(12.5, 'en')).toBe('12.50');
+        expect(formatAmountField(12, 'fr')).toBe('12');
     });
 });

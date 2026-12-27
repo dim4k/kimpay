@@ -18,8 +18,10 @@
     import { storageService } from '#lib/services/storage.js';
     import { offlineStore } from '#lib/stores/offline.svelte.js';
     import { afterLogin } from '#lib/services/session.js';
+    import { activeKimpayGlobal } from '#lib/stores/activeKimpayGlobal.svelte.js';
+    import { pageTitle } from '#lib/pageTitle.js';
 
-    let { children, data }: LayoutProps = $props();
+    let { children }: LayoutProps = $props();
 
     // Expense forms are full-screen, with their own top bar.
     let isFormRoute = $derived(/^\/k\/[^/]+\/(add|edit)(\/|$)/.test(page.url.pathname));
@@ -56,15 +58,22 @@
         }
     });
 
-    const seo = $derived(data.seo || {
-        title: 'Kimpay',
-        description: 'Simple expense sharing',
-        canonical: 'https://kimpay.io'
+    // The group's name as soon as it is known: from the list, then its own page.
+    let groupName = $derived.by(() => {
+        const id = page.params.id;
+        const active = activeKimpayGlobal.kimpay;
+        return active?.id === id ? active?.name : recentsStore.recentKimpays.find((k) => k.id === id)?.name;
     });
+    let title = $derived(pageTitle($t, {
+        route: page.route.id,
+        group: groupName,
+        status: page.error ? page.status : undefined,
+    }));
 
     onMount(async () => {
-        const migrated = await storageService.migrate();
+        // Already on screen (app.html): the store follows.
         theme.init();
+        const migrated = await storageService.migrate();
 
         // Writes queued offline in a previous session (app closed before
         // the connection came back): replay them now, once migrated.
@@ -77,7 +86,8 @@
         recentsStore.init(migrated);
         
         if ('serviceWorker' in navigator && import.meta.env.PROD) {
-            navigator.serviceWorker.register('/service-worker.js');
+            // Opened offline: not reachable, the one in place goes on.
+            navigator.serviceWorker.register('/service-worker.js').catch(() => {});
         }
     });
 
@@ -131,6 +141,8 @@
     locale.subscribe((val) => {
         if (typeof document !== 'undefined') {
             document.documentElement.lang = val;
+            // Installed from now on in that language (the first one: app.html).
+            document.querySelector('link[rel="manifest"]')?.setAttribute('href', val === 'en' ? '/manifest.json' : `/manifest.${val}.json`);
         }
     });
 </script>
@@ -141,27 +153,32 @@
 <svelte:head>
 	<link rel="icon" href={favicon} type="image/svg+xml" />
     <link rel="alternate icon" href="/favicon.ico" />
-    <link rel="manifest" href="/manifest.json" />
-    
-    <!-- Primary Meta Tags -->
-    <title>{seo.title}</title>
-    <meta name="title" content={seo.title} />
-    <meta name="description" content={seo.description} />
-    <meta name="keywords" content={seo.keywords} />
+
+    {#if title}
+        <title>{title}</title>
+    {/if}
+    <meta name="description" content={$t('app.description')} />
     <meta name="author" content="Kimpay" />
-    <meta name="robots" content="index, follow" />
-    <link rel="canonical" href={seo.canonical} />
+    <!-- The home page only: the address of a group is enough to read and edit
+         it (nginx.conf says the same to those that run no JS). -->
+    {#if page.route.id === '/'}
+        <meta name="robots" content="index, follow" />
+        <link rel="canonical" href="{page.url.origin}/" />
+    {:else}
+        <meta name="robots" content="noindex, nofollow" />
+    {/if}
     <!-- Open Graph tags live in app.html: link previews are fetched without running JS. -->
 
-    <!-- PWA Theme -->
-    <!-- The header's color; follows the theme (see lib/theme.ts). -->
-    <meta name="theme-color" content="#ffffff" />
     <meta name="apple-mobile-web-app-status-bar-style" content="default" />
     <meta name="apple-mobile-web-app-title" content="Kimpay" />
 </svelte:head>
 
-<div class="flex flex-col h-dvh overflow-hidden bg-background font-sans text-foreground selection:bg-primary/20">
-	<main bind:this={mainEl} class="flex-1 flex flex-col overflow-y-auto" style="scrollbar-gutter: stable;">
+<!-- The body has the height of the screen, less the notch and the home bar
+     (app.css). On paper, everything flows from page to page. -->
+<div class="flex flex-col h-full overflow-hidden bg-background font-sans text-foreground selection:bg-primary/20 print:block print:h-auto print:overflow-visible">
+	<!-- scroll-p*: what is focused or scrolled to stops clear of the bars that
+	     stay on top (header, search) and below (tabs of phones). -->
+	<main bind:this={mainEl} class="flex-1 flex flex-col overflow-y-auto scroll-pt-32 scroll-pb-24 wide:scroll-pb-6 print:block print:overflow-visible" style="scrollbar-gutter: stable;">
 		{#if !isFormRoute}
 			<SiteHeader />
 		{/if}

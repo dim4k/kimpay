@@ -17,3 +17,34 @@ export function defaultSharesOf(participant: Pick<Participant, 'default_shares'>
 export function personalInviteLink(groupLink: string, participantId: string): string {
     return `${groupLink}?as=${encodeURIComponent(participantId)}`;
 }
+
+/**
+ * A link of the app as it is sent (copied, shared, in a QR code): it carries
+ * the sender's language ("?l=fr"), for the preview messaging apps draw (see
+ * nginx.conf; the app itself ignores it). English, the default, adds nothing.
+ */
+export function linkToSend(link: string, lang: string): string {
+    if (!link || lang === 'en') return link;
+    return `${link}${link.includes('?') ? '&' : '?'}l=${lang}`;
+}
+
+/** The names typed or pasted at once ("Léo, Coralie", one per line): one per member to add. */
+export function splitNames(raw: string): string[] {
+    return raw
+        .split(/[,\r\n]+/)
+        .map((name) => name.trim())
+        .filter(Boolean);
+}
+
+/**
+ * Names pasted one per line, in a one-line field: the browser would drop the
+ * line breaks and glue the names together. Commas take their place.
+ */
+export function pasteNames(e: ClipboardEvent & { currentTarget: HTMLInputElement }): void {
+    const text = e.clipboardData?.getData('text') ?? '';
+    if (!/[\r\n]/.test(text.trim())) return;
+    e.preventDefault();
+    const input = e.currentTarget;
+    input.setRangeText(splitNames(text).join(', '), input.selectionStart ?? 0, input.selectionEnd ?? 0, 'end');
+    input.dispatchEvent(new Event('input', { bubbles: true }));
+}

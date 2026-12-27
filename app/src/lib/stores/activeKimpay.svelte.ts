@@ -13,8 +13,9 @@ import {
     asExpense,
     asParticipant,
 } from "#lib/types.js";
-import { calculateBalances, calculateDebts, totalSpent, type Transaction } from "#lib/balance.js";
-import { getExchangeRates, DEFAULT_CURRENCY } from "#lib/services/currency.js";
+import { awaitingRate, calculateBalances, calculateDebts, totalSpent, type Transaction } from "#lib/balance.js";
+import { getExchangeRates, lastKnownRates, rateBetween, DEFAULT_CURRENCY } from "#lib/services/currency.js";
+import { refusedItems, targetOf } from "#lib/stores/queue.js";
 import { objectToFormData } from "#lib/utils/formData.js";
 import { generatePocketBaseId } from "#lib/utils/id.js";
 import { groupAvatarLooks } from "#lib/utils/avatar.js";
@@ -27,7 +28,12 @@ import { groupAvatarLooks } from "#lib/utils/avatar.js";
 export const [getActiveKimpayContext, setActiveKimpayContext] =
     createContext<{ readonly value: ActiveKimpay }>();
 
+/** Whether a change reached the server, or waits on this device to be sent. */
+export type SaveResult = "saved" | "queued";
+
 export class ActiveKimpay {
+    id: string;
+
     // Raw State
     kimpay = $state<Kimpay | null>(null);
     expenses = $state<Expense[]>([]);
@@ -39,7 +45,9 @@ export class ActiveKimpay {
      * copy is kept on this device.
      */
     error = $state<'not_found' | 'network' | null>(null);
-    exchangeRates = $state<Record<string, number>>({});
+    /** The last ones known on this device, until today's are loaded. */
+    exchangeRates = $state<Record<string, number>>(lastKnownRates() ?? {});
+    private ratesLoading = $state(true);
 
     // Store unsubscribe functions for cleanup
     private unsubscribeFns: Array<() => void> = [];
@@ -54,12 +62,27 @@ export class ActiveKimpay {
     // Bookkeeping only (never rendered), hence a plain Set.
     // eslint-disable-next-line svelte/prefer-svelte-reactivity
     private pendingIds = new Set<string>();
-    // Created offline and not sent yet: the server does not know it (a 404
-    // then means "not yet", not "gone").
-    private createdOffline = false;
+    // Created offline and not sent yet (or refused): the server does not know
+    // it (a 404 then means "not yet", not "gone").
+    private get createdOffline() {
+        return [...offlineStore.pending, ...offlineStore.refused].some(
+            (a) => a.type === "CREATE_KIMPAY" && a.kimpayId === this.id,
+        );
+    }
+
+    /** Expenses added or changed here that wait to be sent. */
+    waitingIds = $derived(
+        // eslint-disable-next-line svelte/prefer-svelte-reactivity -- rebuilt, never mutated
+        new Set(offlineStore.pending.filter((a) => a.kimpayId === this.id && a.type.endsWith("_EXPENSE")).map(targetOf)),
+    );
+
+    /**
+     * What the server refused, with its name and amount: the user retries or
+     * drops it. Not in `expenses`, so in no total nor balance.
+     */
+    refused = $derived.by(() => refusedItems(offlineStore.refused, this.id, this.expenses));
 
     // Derived State
-    id: string;
 
     // Calculate balances for each participant (Positive = is owed, Negative = owes).
     // Converted to the Kimpay's currency, sharing the single source of truth
@@ -71,6 +94,14 @@ export class ActiveKimpay {
             this.kimpay?.currency ?? DEFAULT_CURRENCY,
             this.exchangeRates,
         ),
+    );
+
+    /**
+     * Expenses in a currency whose rate is unknown: in no total nor balance
+     * until it is. None while the rates are loading.
+     */
+    awaitingRate = $derived(
+        this.ratesLoading ? [] : awaitingRate(this.expenses, this.kimpay?.currency ?? DEFAULT_CURRENCY, this.exchangeRates),
     );
 
     // Net spending of the group (expenses minus money received), converted
@@ -124,16 +155,10 @@ export class ActiveKimpay {
         this.loading = true;
 
         // Items created offline (still in the queue) must survive refetches.
-        const queue = await storageService.getPendingActions();
-        for (const action of queue) {
+        await offlineStore.loadQueue();
+        for (const action of [...offlineStore.pending, ...offlineStore.refused]) {
             if (action.kimpayId !== this.id) continue;
-            if (
-                action.type === "CREATE_EXPENSE" ||
-                action.type === "CREATE_PARTICIPANT"
-            ) {
-                this.pendingIds.add(action.id);
-            } else if (action.type === "CREATE_KIMPAY") {
-                this.createdOffline = true;
+            if (action.type === "CREATE_KIMPAY") {
                 // The whole group was created offline (see kimpayService).
                 const { creator, participants } = action.payload as {
                     creator?: { id: string };
@@ -155,6 +180,7 @@ export class ActiveKimpay {
             this.applyData(cached);
             this.loading = false; // Show cached data immediately
         }
+        this.showQueued();
 
         // 2. Realtime first, so no change between the fetch and the
         // subscription can be missed.
@@ -165,22 +191,112 @@ export class ActiveKimpay {
         await this.refetch();
 
         // 4. Fetch exchange rates (non-blocking for multi-currency balance)
-        getExchangeRates()
-            .then((rates) => {
-                this.exchangeRates = rates;
-            })
-            .catch((err) =>
-                console.warn("Failed to fetch exchange rates", err),
-            );
+        this.loadRates();
     }
 
-    private applyData(data: Kimpay) {
-        const participants = data.expand?.participants_via_kimpay ?? [];
+    private async loadRates() {
+        try {
+            this.exchangeRates = await getExchangeRates();
+        } catch (err) {
+            console.warn("Failed to fetch exchange rates", err);
+        } finally {
+            this.ratesLoading = false;
+        }
+    }
+
+    /**
+     * The creations waiting in the queue are in the lists: one refused, then
+     * retried, comes back there.
+     */
+    private showQueued() {
+        for (const action of offlineStore.pending) {
+            if (action.kimpayId !== this.id) continue;
+            if (action.type !== "CREATE_EXPENSE" && action.type !== "CREATE_PARTICIPANT") continue;
+            this.pendingIds.add(action.id);
+            const { id } = action;
+            // eslint-disable-next-line svelte/prefer-svelte-reactivity -- formatted at once
+            const queuedAt = new Date(action.timestamp).toISOString();
+            if (action.type === "CREATE_PARTICIPANT") {
+                if (this.participants.some((p) => p.id === id)) continue;
+                this.participants = [...this.participants, this.localParticipant(id, action.payload as Partial<Participant>, queuedAt)];
+            } else if (!this.expenses.some((e) => e.id === id)) {
+                // Its photos are files here, not names yet.
+                const { photos: _photos, ...data } = action.payload as Partial<Expense>;
+                this.expenses = [this.localExpense(id, data, queuedAt), ...this.expenses];
+            }
+        }
+    }
+
+    /** The creations refused are out of the lists (see `refused`). */
+    private hideRefused() {
+        const ids = this.refusedIds();
+        if (ids.size === 0) return;
+        for (const id of ids) this.pendingIds.delete(id);
+        this.expenses = this.expenses.filter((e) => !ids.has(e.id));
+        this.participants = this.participants.filter((p) => !ids.has(p.id));
+        this.persist();
+    }
+
+    private refusedIds(): Set<string> {
+        const creations = offlineStore.refused.filter(
+            (a) => a.kimpayId === this.id && (a.type === "CREATE_EXPENSE" || a.type === "CREATE_PARTICIPANT"),
+        );
+        // eslint-disable-next-line svelte/prefer-svelte-reactivity -- local lookup
+        return new Set(creations.map((a) => a.id));
+    }
+
+    /** An expense as shown until the server returns it. */
+    private localExpense(id: string, data: Partial<Expense>, created: string): Expense {
+        return {
+            ...data,
+            id,
+            kimpay: this.id,
+            created,
+            updated: created,
+            collectionId: "expenses",
+            collectionName: "expenses",
+            expand: {
+                payer: this.participants.find((p) => p.id === data.payer),
+                involved: this.participants.filter((p) => data.involved?.includes(p.id)),
+            },
+        } as Expense;
+    }
+
+    /** A member as shown until the server returns them. */
+    private localParticipant(id: string, data: Partial<Participant>, created: string): Participant {
+        return {
+            ...data,
+            id,
+            kimpay: this.id,
+            created,
+            updated: created,
+            collectionId: "participants",
+            collectionName: "participants",
+        } as Participant;
+    }
+
+    /** `fresh`: from the server, not from the copy kept here. */
+    private applyData(data: Kimpay, fresh = false) {
+        let all = data.expand?.expenses_via_kimpay ?? [];
+        let participants = data.expand?.participants_via_kimpay ?? [];
+        const refused = this.refusedIds();
+        if (refused.size > 0) {
+            if (fresh) {
+                // Refused, yet there: created after all, nothing to retry.
+                for (const { id } of [...all, ...participants]) {
+                    if (refused.has(id)) offlineStore.markDone(id);
+                }
+            } else {
+                // The copy may date from before the refusal.
+                all = all.filter((e) => !refused.has(e.id));
+                participants = participants.filter((p) => !refused.has(p.id));
+            }
+        }
         // Payer and involved participants, resolved here rather than
         // expanded by the server for every expense.
         // eslint-disable-next-line svelte/prefer-svelte-reactivity -- local lookup
         const byId = new Map(participants.map((p) => [p.id, p]));
-        const expenses = (data.expand?.expenses_via_kimpay ?? []).map((e) => {
+        const expenses = all.map((e) => {
             const payer = byId.get(e.payer);
             const involved = (e.involved ?? []).flatMap((id) => byId.get(id) ?? []);
             return { ...e, expand: { ...(payer && { payer }), involved } };
@@ -242,12 +358,12 @@ export class ActiveKimpay {
         const onOnline = () => this.scheduleRefetch();
         document.addEventListener("visibilitychange", onVisible);
         window.addEventListener("online", onOnline);
-        // Also after the offline queue has been replayed. Items the server
-        // rejected are no longer pending: the refetch drops them.
-        const unsubSynced = offlineStore.onSynced((rejected) => {
-            this.createdOffline = false;
-            for (const action of rejected) this.pendingIds.delete(action.id);
+        // Also after the offline queue has been replayed. What the server
+        // refused leaves the lists, for its own line (see `refused`).
+        const unsubSynced = offlineStore.onSynced(() => {
+            this.hideRefused();
             this.scheduleRefetch();
+            this.loadRates();
         });
         this.unsubscribeFns.push(
             () => document.removeEventListener("visibilitychange", onVisible),
@@ -278,7 +394,7 @@ export class ActiveKimpay {
             const fresh = await kimpayService.getWithData(this.id);
             if (this.destroyed || seq !== this.fetchSeq) return;
 
-            this.applyData(fresh);
+            this.applyData(fresh, true);
             this.error = null;
             this.persist();
 
@@ -355,41 +471,22 @@ export class ActiveKimpay {
 
     // --- Actions ---
 
-    async addExpense(data: Partial<Expense>, photos: File[] = []) {
-        // 1. Build expand from in-memory participants for immediate display
-        const payerParticipant = this.participants.find(
-            (p) => p.id === data.payer,
-        );
-        const involvedParticipants = data.involved
-            ? this.participants.filter((p) => data.involved!.includes(p.id))
-            : [];
+    async addExpense(expense: Partial<Expense>, photos: File[] = []): Promise<SaveResult> {
+        // Who added it: on their other devices, it is not news.
+        const me = this.participants.find((p) => p.id === this.myParticipantId);
+        const data = { ...expense, ...(me && { created_by: me.id }) };
 
-        // 2. Optimistic Update with expand. The ID is generated client-side
-        // and sent to the server, so the optimistic item never needs remapping.
+        // 1. Optimistic update. The ID is generated client-side and sent to
+        // the server, so the optimistic item never needs remapping.
         const id = generatePocketBaseId();
         this.pendingIds.add(id);
         this.seenIds?.add(id);
-        const optimisticExpense = {
-            ...data,
-            id,
-            kimpay: this.id,
-            // eslint-disable-next-line svelte/prefer-svelte-reactivity
-            created: new Date().toISOString(),
-            // eslint-disable-next-line svelte/prefer-svelte-reactivity
-            updated: new Date().toISOString(),
-            collectionId: "expenses",
-            collectionName: "expenses",
-            expand: {
-                payer: payerParticipant,
-                involved: involvedParticipants,
-            },
-        } as Expense;
-
-        this.expenses = [optimisticExpense, ...this.expenses];
+        // eslint-disable-next-line svelte/prefer-svelte-reactivity
+        this.expenses = [this.localExpense(id, data, new Date().toISOString()), ...this.expenses];
         this.persist();
 
-        // 3. Online, or queued (photos are not stored offline: the UI
-        // prevents adding them, and such a write fails without network).
+        // 2. Online, or queued, with its photos (offline, none can be added,
+        // but the network may go once they are).
         try {
             const record = await offlineStore.write(
                 () => {
@@ -400,22 +497,22 @@ export class ActiveKimpay {
                         expand: "payer,involved",
                     });
                 },
-                photos.length > 0
-                    ? null
-                    : {
-                          type: "CREATE_EXPENSE",
-                          payload: { ...data, kimpay: this.id },
-                          kimpayId: this.id,
-                          id,
-                      },
+                {
+                    type: "CREATE_EXPENSE",
+                    payload: { ...data, kimpay: this.id, ...(photos.length > 0 && { photos }) },
+                    kimpayId: this.id,
+                    id,
+                    upload: photos.length > 0,
+                },
             );
-            if (record === QUEUED) return;
+            if (record === QUEUED) return "queued";
 
             this.pendingIds.delete(id);
             this.expenses = this.expenses.map((e) =>
                 e.id === id ? asExpense(record) : e,
             );
             this.persist();
+            return "saved";
         } catch (e) {
             console.error("Failed to create expense", e);
             // Rollback
@@ -431,7 +528,7 @@ export class ActiveKimpay {
         data: Partial<Expense>,
         newPhotos: File[] = [],
         deletedPhotos: string[] = [],
-    ) {
+    ): Promise<SaveResult> {
         // 1. Optimistic Update
         const originalExpense = this.expenses.find((e) => e.id === expenseId);
         if (!originalExpense) throw new Error("Expense not found");
@@ -469,12 +566,13 @@ export class ActiveKimpay {
                           kimpayId: this.id,
                       },
             );
-            if (record === QUEUED) return;
+            if (record === QUEUED) return "queued";
 
             this.expenses = this.expenses.map((e) =>
                 e.id === expenseId ? asExpense(record) : e,
             );
             this.persist();
+            return "saved";
         } catch (e) {
             console.error("Failed to update expense", e);
             // Rollback
@@ -484,6 +582,21 @@ export class ActiveKimpay {
             this.persist();
             throw e;
         }
+    }
+
+    /** A refused action (see `refused`), sent again: back in the list meanwhile. */
+    async retryRefused(actionId: string) {
+        await offlineStore.retryRefused(actionId);
+        this.showQueued();
+        this.persist();
+        await offlineStore.processPendingQueue();
+    }
+
+    /** A refused action, given up: nothing is left of it. */
+    async dropRefused(actionId: string) {
+        await offlineStore.dropRefused(actionId);
+        // The group itself, or a change shown until now.
+        this.scheduleRefetch();
     }
 
     async deleteExpense(expenseId: string) {
@@ -508,17 +621,8 @@ export class ActiveKimpay {
         // 1. Optimistic (client-generated ID, see addExpense)
         const id = generatePocketBaseId();
         this.pendingIds.add(id);
-        const optimisticParticipant = {
-            id,
-            name,
-            kimpay: this.id,
-            // eslint-disable-next-line svelte/prefer-svelte-reactivity
-            created: new Date().toISOString(),
-            // eslint-disable-next-line svelte/prefer-svelte-reactivity
-            updated: new Date().toISOString(),
-            collectionId: "participants",
-            collectionName: "participants",
-        } as Participant;
+        // eslint-disable-next-line svelte/prefer-svelte-reactivity
+        const optimisticParticipant = this.localParticipant(id, { name }, new Date().toISOString());
 
         this.participants = [...this.participants, optimisticParticipant];
         this.persist();
@@ -615,10 +719,11 @@ export class ActiveKimpay {
 
     /**
      * A payment between two members (all of a suggested one, or part of it),
-     * recorded as a reimbursement in the transaction's currency.
+     * recorded as a reimbursement in the transaction's currency. Queued when
+     * offline, like any expense.
      */
-    async recordReimbursement(tx: Transaction, description: string, amount: number, date: string) {
-        await this.addExpense({
+    async recordReimbursement(tx: Transaction, description: string, amount: number, date: string): Promise<SaveResult> {
+        return this.addExpense({
             payer: tx.from,
             involved: [tx.to],
             amount,
@@ -634,10 +739,7 @@ export class ActiveKimpay {
      * unknown (rates not loaded).
      */
     currencyRate(to: string): number | null {
-        const from = this.kimpay?.currency || DEFAULT_CURRENCY;
-        const eurTo = (code: string) => (code === "EUR" ? 1 : this.exchangeRates[code.toLowerCase()] ?? NaN);
-        const rate = eurTo(to) / eurTo(from);
-        return Number.isFinite(rate) && rate > 0 ? rate : null;
+        return rateBetween(this.kimpay?.currency || DEFAULT_CURRENCY, to, this.exchangeRates) || null;
     }
 
     /** New group currency, the expenses converted at today's rate. Online only. */

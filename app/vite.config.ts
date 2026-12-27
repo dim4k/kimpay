@@ -21,6 +21,9 @@ export default defineConfig(({ mode }) => {
                 // for more information about preprocessors
                 preprocess: vitePreprocess(),
                 adapter: adapter({ fallback: "index.html" }),
+                // As in the page built (index.html): it is kept by the service worker
+                // and opens every address, the preview server (tests) included.
+                paths: { relative: false },
                 // Detect new deployments so the app can reload itself instead of
                 // running stale code against a newer backend (see +layout.svelte).
                 version: { pollInterval: 5 * 60 * 1000 }

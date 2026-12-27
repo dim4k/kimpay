@@ -2,7 +2,8 @@
     import type { Participant } from '#lib/types.js';
     import { t } from '#lib/i18n.js';
     import { Plus } from '@lucide/svelte';
-    import { slide } from 'svelte/transition';
+    import { slide } from '#lib/transitions.js';
+    import { findSimilarName } from '#lib/utils/names.js';
     import Avatar from '#lib/components/ui/Avatar.svelte';
     import { haptic } from '#lib/utils/haptic.js';
     import { NAME_MAX_LENGTH } from '#lib/constants.js';
@@ -21,6 +22,8 @@
         label: string;
         /** Shown after the label (e.g. what each one pays) */
         hint?: string;
+        /** Everyone in the group, when `participants` leaves someone out */
+        members?: Participant[];
         /** Callback when selection changes */
         onSelectionChange: (selected: string[]) => void;
         /** Adds a member by name (the field under the list, as on the Members tab) */
@@ -39,6 +42,7 @@
         mode,
         label,
         hint = '',
+        members = participants,
         onSelectionChange,
         onAdd,
         showToggleAll = false,
@@ -107,6 +111,10 @@
         }
     }
 
+    // Someone of that name is there already: said, never refused (two people
+    // may share a first name).
+    const alreadyHere = $derived(newName.trim() ? findSimilarName(newName, members) : null);
+
     const selectedCount = $derived(selected.length);
     const allSelected = $derived(selected.length === participants.length);
 </script>
@@ -125,11 +133,11 @@
 
         {#if showToggleAll && mode === 'multi'}
             {#if !allSelected}
-                <button type="button" onclick={selectAll} class="text-sm font-semibold text-primary hover:underline">
+                <button type="button" onclick={selectAll} class="-mx-2 -my-2 px-2 py-2 text-sm font-semibold text-primary hover:underline">
                     {$t('expense.form.select_all')}
                 </button>
             {:else if canSelectOnlyMe}
-                <button type="button" onclick={selectOnlyMe} class="text-sm font-semibold text-primary hover:underline">
+                <button type="button" onclick={selectOnlyMe} class="-mx-2 -my-2 px-2 py-2 text-sm font-semibold text-primary hover:underline">
                     {$t('expense.form.only_me')}
                 </button>
             {/if}
@@ -165,6 +173,9 @@
                 <Plus />
             </Button>
         </div>
+        {#if alreadyHere}
+            <p class="rounded-control bg-primary-soft px-3 py-2 text-sm" role="status">{$t('members.already_here', { names: alreadyHere.name })}</p>
+        {/if}
     {/if}
 
     <div aria-live="polite">

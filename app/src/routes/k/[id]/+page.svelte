@@ -4,7 +4,8 @@
   import SettleSheet from '#lib/components/balance/SettleSheet.svelte';
   import Avatar from '#lib/components/ui/Avatar.svelte';
   import { NAME_MAX_LENGTH } from '#lib/constants.js';
-  import { hasJoined } from '#lib/utils/members.js';
+  import { hasJoined, pasteNames, splitNames } from '#lib/utils/members.js';
+  import { findSimilarName } from '#lib/utils/names.js';
   import { toasts } from '#lib/stores/toasts.svelte.js';
   import { getErrorMessage } from '#lib/utils/errors.js';
   import { replaceState } from '$app/navigation';
@@ -19,9 +20,11 @@
   import { confirmDeleteExpense } from '#lib/components/expense/deleteExpense.js';
   import Dropdown from '#lib/components/ui/Dropdown.svelte';
   import EmptyState from '#lib/components/ui/EmptyState.svelte';
+  import FieldError from '#lib/components/ui/FieldError.svelte';
   import ListSkeleton from '#lib/components/ui/ListSkeleton.svelte';
   import { t, locale } from '#lib/i18n.js';
   import ExpenseItem from '#lib/components/expense/ExpenseItem.svelte';
+  import RefusedItem from '#lib/components/expense/RefusedItem.svelte';
   import ExpenseDetailsSheet from '#lib/components/expense/ExpenseDetailsSheet.svelte';
   import ListGroup from '#lib/components/ui/ListGroup.svelte';
   import SectionLabel from '#lib/components/ui/SectionLabel.svelte';
@@ -160,14 +163,25 @@
       });
   });
 
-  // Convert an expense to the kimpay currency for comparison
+  // Convert an expense to the kimpay currency for comparison (0 without an
+  // exchange rate: in no total, last among the biggest)
   function toKimpayCurrency(expense: Expense): number {
-      return toKimpayAmount(expense, kimpayC, exchangeRates);
+      return toKimpayAmount(expense, kimpayC, exchangeRates) ?? 0;
   }
 
   // Net total of the filtered list (money received counts negatively).
   let filteredTotal = $derived(
       filteredExpenses.reduce((sum, e) => sum + (e.is_income ? -1 : 1) * toKimpayCurrency(e), 0)
+  );
+
+  // The filters set, as shown on their chips and read out.
+  let personText = $derived(
+      personFilter ? (activeKimpay?.participantsById.get(personFilter)?.name ?? $t('common.unknown')) : $t('filter.person.all')
+  );
+  let typeText = $derived($t(typeOptions.find(o => o.value === typeFilter)?.labelKey ?? 'filter.type.all'));
+  let categoryText = $derived(categoryFilter ? $t(EMOJI_CATEGORIES[categoryFilter]!.labelKey) : $t('filter.category.all'));
+  let resultsText = $derived(
+      filteredExpenses.length === 0 ? $t('filter.empty.title') : $t('filter.results', { count: String(filteredExpenses.length) })
   );
 
   // Sorted expenses
@@ -278,7 +292,7 @@
   // Added by others since my last visit on this device (see seenIds).
   let newIds = $derived.by(() => {
       const seen = activeKimpay?.seenIds;
-      return new Set(seen ? rawExpenses.filter(e => !seen.has(e.id)).map(e => e.id) : []);
+      return new Set(seen ? rawExpenses.filter(e => !seen.has(e.id) && (!e.created_by || e.created_by !== currentUserId)).map(e => e.id) : []);
   });
 
   /** To the first new line in the list. */
@@ -345,8 +359,8 @@
   async function saveCorrection(amount: number, date: string) {
       if (!correctedId || !activeKimpay) return;
       try {
-          await activeKimpay.updateExpense(correctedId, { amount, date });
-          toasts.success($t('common.saved'));
+          const result = await activeKimpay.updateExpense(correctedId, { amount, date });
+          toasts.success($t(result === 'queued' ? 'toast.queued' : 'common.saved'));
       } catch (e) {
           console.error("Failed to correct the reimbursement", e);
           toasts.error(getErrorMessage(e, $t));
@@ -372,20 +386,41 @@
       setupDismissed = true;
       prefs.set(setupKey, 'true');
   }
-  let newMember = $state("");
+  // One name, or several at once ("Léa, Tom"), as on the Members tab.
+  let newMembers = $state("");
+  let addError = $state("");
+  let alreadyHere = $derived([
+      ...new Set(splitNames(newMembers).flatMap((name) => findSimilarName(name, participants)?.name ?? [])),
+  ]);
   let isInviteOpen = $state(false);
 
-  // Optimistic: the field is free for the next name at once.
-  async function addMember() {
-      const name = newMember.trim();
-      if (!name || !activeKimpay) return;
-      newMember = "";
-      try {
-          await activeKimpay.addParticipant(name);
-      } catch (e) {
-          console.error(e);
-          if (!newMember) newMember = name;
-          toasts.error(getErrorMessage(e, $t));
+  // Optimistic: the field is free for the next names at once, and gets back
+  // those that could not be added.
+  async function addMembers() {
+      const names = splitNames(newMembers);
+      if (names.length === 0 || !activeKimpay) return;
+      const tooLong = names.find((name) => name.length > NAME_MAX_LENGTH);
+      if (tooLong) {
+          addError = $t('members.name_too_long', { name: tooLong, max: String(NAME_MAX_LENGTH) });
+          return;
+      }
+      newMembers = "";
+      addError = "";
+      const failed: string[] = [];
+      let failure: unknown;
+      // One after the other: they keep the order they were typed in.
+      for (const name of names) {
+          try {
+              await activeKimpay.addParticipant(name);
+          } catch (e) {
+              console.error(e);
+              failed.push(name);
+              failure = e;
+          }
+      }
+      if (failed.length > 0) {
+          if (!newMembers) newMembers = failed.join(', ');
+          toasts.error(getErrorMessage(failure, $t));
       }
   }
 
@@ -453,6 +488,7 @@
         kimpayCurrency={kimpayC}
         {exchangeRates}
         isNew={newIds.has(expense.id)}
+        waiting={activeKimpay?.waitingIds.has(expense.id) ?? false}
     />
 {/snippet}
 
@@ -510,7 +546,7 @@
                   <div class="flex flex-wrap items-baseline justify-between gap-x-2">
                       <h3 class="text-base font-medium">{$t('members.setup.title')}</h3>
                       {#if membersDone}
-                          <span class="text-sm text-muted-foreground">{$t('setup.joined', { joined: String(joinedCount), count: String(participants.length) })}</span>
+                          <span class="text-sm text-muted-foreground">{$t('setup.joined', { count: String(joinedCount), total: String(participants.length) })}</span>
                       {/if}
                   </div>
                   <p class="text-sm text-muted-foreground">{membersDone ? $t('members.setup.desc_more') : $t('members.setup.desc')}</p>
@@ -526,16 +562,23 @@
                   {/if}
                   <div class="flex gap-2">
                       <Input
-                          bind:value={newMember}
-                          maxlength={NAME_MAX_LENGTH}
-                          placeholder={$t('settings.participants.placeholder')}
+                          bind:value={newMembers}
+                          placeholder={$t('members.names_example')}
                           aria-label={$t('settings.participants.placeholder')}
-                          onkeydown={(e) => e.key === 'Enter' && addMember()}
+                          aria-invalid={!!addError}
+                          aria-describedby={addError ? 'setup-member-error' : undefined}
+                          oninput={() => (addError = '')}
+                          onpaste={pasteNames}
+                          onkeydown={(e) => e.key === 'Enter' && addMembers()}
                       />
-                      <Button size="icon" class="shrink-0" onclick={addMember} disabled={!newMember.trim()} aria-label={$t('settings.participants.add')}>
+                      <Button size="icon" class="shrink-0" onclick={addMembers} disabled={!newMembers.trim()} aria-label={$t('settings.participants.add')}>
                           <Plus />
                       </Button>
                   </div>
+                  {#if alreadyHere.length > 0}
+                      <p class="rounded-control bg-primary-soft px-3 py-2 text-sm" role="status">{$t('members.already_here', { names: alreadyHere.join(', ') })}</p>
+                  {/if}
+                  <FieldError id="setup-member-error" message={addError} />
                   <Button variant="soft" class="w-full" onclick={() => isInviteOpen = true}>
                       <UserPlus />
                       {$t('members.invite_short')}
@@ -555,7 +598,7 @@
                               <Plus class="size-5!" />
                               {$t('expense.list.empty.add')}
                           </Button>
-                          <ReceiptScanner variant="action" onPick={scanFromList} />
+                          <ReceiptScanner variant="action" onPick={scanFromList} disabled={offlineStore.isOffline} />
                       </div>
                   {/if}
               </div>
@@ -599,7 +642,7 @@
       <div bind:this={sentinel} class="mb-0! h-0" aria-hidden="true"></div>
       <div
           bind:this={bar}
-          class="sticky top-14 z-20 -mx-4 border-b bg-background px-4 py-2 transition-colors duration-150 {isCompact ? 'border-border' : 'border-transparent'}"
+          class="sticky top-14 z-sticky -mx-4 border-b bg-background px-4 py-2 transition-colors duration-150 {isCompact ? 'border-border' : 'border-transparent'}"
       >
           <div class="flex items-center gap-2">
               {#if isCompact}
@@ -607,7 +650,7 @@
                   <button
                       type="button"
                       onclick={openSearch}
-                      aria-label={$t('filter.search_placeholder')}
+                      aria-label={isFiltering ? `${$t('filter.search_placeholder')} (${resultsText})` : $t('filter.search_placeholder')}
                       class="relative flex h-11 w-11 shrink-0 items-center justify-center rounded-control border bg-card transition-colors hover:bg-muted {isFiltering ? 'border-primary/50 text-primary' : 'border-input text-muted-foreground'}"
                   >
                       <Search class="h-4 w-4" />
@@ -632,8 +675,8 @@
                       type="button"
                       onclick={() => showFilters = !showFilters}
                       aria-expanded={showFilters}
-                      aria-label={$t('filter.toggle')}
-                      class="relative flex h-11 w-11 shrink-0 md:hidden items-center justify-center rounded-control border bg-card transition-colors hover:bg-muted {showFilters || activeFilterCount > 0 ? 'border-primary/50 text-primary' : 'border-input text-muted-foreground'}"
+                      aria-label={activeFilterCount > 0 ? `${$t('filter.toggle')} (${activeFilterCount})` : $t('filter.toggle')}
+                      class="relative flex h-11 w-11 shrink-0 wide:hidden items-center justify-center rounded-control border bg-card transition-colors hover:bg-muted {showFilters || activeFilterCount > 0 ? 'border-primary/50 text-primary' : 'border-input text-muted-foreground'}"
                   >
                       <SlidersHorizontal class="h-4 w-4" />
                       {#if activeFilterCount > 0}
@@ -648,11 +691,9 @@
       <div class="-mt-3 space-y-2">
           {#if filtersShown}
               <div class="flex flex-wrap gap-2">
-                  <Dropdown position="bottom-left" label={$t('filter.person')} triggerClass={chipClass(!!personFilter)}>
+                  <Dropdown position="bottom-left" label={$t('filter.person')} valueText={personText} triggerClass={chipClass(!!personFilter)}>
                       {#snippet trigger()}
-                          <span>
-                              {personFilter ? (activeKimpay?.participantsById.get(personFilter)?.name ?? $t('common.unknown')) : $t('filter.person.all')}
-                          </span>
+                          <span>{personText}</span>
                       {/snippet}
                       {#snippet items(close)}
                           {@render filterOption($t('filter.person.all'), personFilter === null, () => { personFilter = null; close(); })}
@@ -662,11 +703,9 @@
                       {/snippet}
                   </Dropdown>
 
-                  <Dropdown position="bottom-left" label={$t('filter.type')} triggerClass={chipClass(typeFilter !== 'all')}>
+                  <Dropdown position="bottom-left" label={$t('filter.type')} valueText={typeText} triggerClass={chipClass(typeFilter !== 'all')}>
                       {#snippet trigger()}
-                          <span>
-                              {$t(typeOptions.find(o => o.value === typeFilter)?.labelKey ?? 'filter.type.all')}
-                          </span>
+                          <span>{typeText}</span>
                       {/snippet}
                       {#snippet items(close)}
                           {#each typeOptions as opt (opt.value)}
@@ -676,11 +715,9 @@
                   </Dropdown>
 
                   {#if categories.length > 1 || categoryFilter}
-                      <Dropdown position="bottom-left" label={$t('filter.category')} triggerClass={chipClass(!!categoryFilter)}>
+                      <Dropdown position="bottom-left" label={$t('filter.category')} valueText={categoryText} triggerClass={chipClass(!!categoryFilter)}>
                           {#snippet trigger()}
-                              <span>
-                                  {categoryFilter ? $t(EMOJI_CATEGORIES[categoryFilter]!.labelKey) : $t('filter.category.all')}
-                              </span>
+                              <span>{categoryText}</span>
                           {/snippet}
                           {#snippet items(close)}
                               {@render filterOption($t('filter.category.all'), categoryFilter === null, () => { categoryFilter = null; close(); })}
@@ -691,7 +728,7 @@
                       </Dropdown>
                   {/if}
 
-                  <Dropdown position="bottom-left" label={$t('sort.label')} triggerClass={chipClass(false)}>
+                  <Dropdown position="bottom-left" label={$t('sort.label')} valueText={$t(sortKeys.find((s) => s.key === sortKey)!.labelKey)} triggerClass={chipClass(false)}>
                       {#snippet trigger()}
                           <span>{sortLabel(sortKey)}</span>
                       {/snippet}
@@ -721,6 +758,18 @@
       {/if}
   {/if}
 
+  <!-- Always there, so screen readers read it as it changes. -->
+  <p class="sr-only mb-0!" role="status">{isFiltering && !isLoading ? resultsText : ''}</p>
+
+  {#if activeKimpay?.refused.length}
+      <!-- Refused by the server once back online: nobody else has them. -->
+      <ListGroup>
+          {#each activeKimpay.refused as item (item.id)}
+              <RefusedItem {item} onRetry={() => activeKimpay.retryRefused(item.id)} onDrop={() => activeKimpay.dropRefused(item.id)} />
+          {/each}
+      </ListGroup>
+  {/if}
+
   {#if isLoading}
       <ListSkeleton />
   {:else if rawExpenses.length > 0 && expenses.length === 0}
@@ -748,7 +797,7 @@
                       <Plus class="size-5!" />
                       {$t('expense.list.empty.add')}
                   </Button>
-                  <ReceiptScanner variant="action" onPick={scanFromList} />
+                  <ReceiptScanner variant="action" onPick={scanFromList} disabled={offlineStore.isOffline} />
               </div>
           {/snippet}
       </EmptyState>
@@ -765,7 +814,7 @@
           <button
               type="button"
               onclick={() => chooseSort('amount')}
-              class="-my-1 w-32 shrink-0 rounded-md py-1 text-right uppercase transition-colors hover:text-foreground {sortKey === 'amount' ? 'text-primary' : ''}"
+              class="-my-1 w-32 shrink-0 rounded-control py-1 text-right uppercase transition-colors hover:text-foreground {sortKey === 'amount' ? 'text-primary' : ''}"
               title={$t('sort.label')}
           >
               {sortLabel('amount')}
@@ -792,7 +841,7 @@
                   {/if}
               {/each}
               {#if i === 0 && showSwipeHint}
-                  <p class="px-1 text-xs text-muted-foreground md:hidden">{$t('expense.list.swipe_hint')}</p>
+                  <p class="px-1 text-xs text-muted-foreground wide:hidden">{$t('expense.list.swipe_hint')}</p>
               {/if}
           </section>
       {/each}

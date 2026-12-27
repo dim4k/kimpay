@@ -87,6 +87,7 @@
         bind:value={mode}
         label={$t('expense.split.label')}
         onchange={changeMode}
+        fit
     />
 
     {#if mode !== 'equal'}
@@ -117,7 +118,7 @@
                             value={texts[p.id] ?? formatDecimal(values[p.id], $locale)}
                             oninput={(e) => type(p.id, e)}
                             aria-label={$t('expense.split.value_for', { name: p.name })}
-                            class="h-11 w-full rounded-control border border-input bg-card pl-3 pr-8 text-right text-base tabular-nums focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring"
+                            class="h-11 w-full rounded-control border border-input bg-card pl-3 pr-8 text-right text-base tabular-nums"
                         />
                         <span class="pointer-events-none absolute right-3 top-1/2 -translate-y-1/2 text-sm text-muted-foreground">
                             {mode === 'percent' ? '%' : mode === 'shares' ? '×' : ''}

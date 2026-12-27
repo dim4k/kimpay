@@ -1,6 +1,6 @@
 <script lang="ts">
     import { Archive, ArchiveRestore, ChevronDown, ChevronRight, X } from "@lucide/svelte";
-    import { slide } from 'svelte/transition';
+    import { slide } from '#lib/transitions.js';
     import { t, locale } from '#lib/i18n.js';
     import { offlineStore } from '#lib/stores/offline.svelte.js';
     import { recentsStore } from '#lib/stores/recents.svelte.js';
@@ -21,7 +21,7 @@
     import { relativeDay } from '#lib/utils/date.js';
     import { getErrorMessage } from '#lib/utils/errors.js';
     import { prefs } from '#lib/utils/prefs.js';
-    import { calculateBalances, isSettled } from '#lib/balance.js';
+    import { awaitingRate, calculateBalances, isSettled } from '#lib/balance.js';
     import { DEFAULT_GROUP_ICON, STORAGE_KEYS } from '#lib/constants.js';
     import { layout } from '#lib/stores/layout.svelte.js';
     import type { Expense, Kimpay, RecentKimpay } from '#lib/types.js';
@@ -82,6 +82,8 @@
     function isAllSettled(data: Kimpay, rates: Record<string, number>): boolean {
         const expenses = data.expand!.expenses_via_kimpay ?? [];
         if (expenses.length === 0) return false;
+        // An expense without a rate counts in no balance yet: not settled.
+        if (awaitingRate(expenses, data.currency, rates).length > 0) return false;
         const balances = calculateBalances(expenses, data.expand!.participants_via_kimpay ?? [], data.currency, rates);
         return Object.values(balances).every(isSettled);
     }
@@ -135,7 +137,8 @@
         haptic('light');
         try {
             await archiveStore.set(k.id, archived);
-            toasts.success($t(archived ? 'home.archive.done' : 'home.archive.restored', { name: k.name }));
+            if (archived) toasts.undoable($t('home.archive.done', { name: k.name }), $t('common.undo'), () => setArchived(k, false));
+            else toasts.success($t('home.archive.restored', { name: k.name }));
         } catch (e) {
             console.error("Failed to archive", e);
             toasts.error(getErrorMessage(e, $t));
@@ -205,13 +208,13 @@
                 {/if}
                 <ChevronRight class="h-4 w-4 shrink-0 text-muted-foreground" />
             </a>
-            <!-- Pointer devices (no swipe): on hover / focus. -->
+            <!-- Larger screens: always shown to a finger, on hover / focus with a mouse. -->
             <button
                 type="button"
-                class="mr-2 hidden h-9 w-9 shrink-0 items-center justify-center rounded-control text-muted-foreground transition-colors hover:bg-muted hover:text-foreground focus-visible:opacity-100 md:flex md:opacity-0 md:group-hover:opacity-100"
+                class="mr-2 hidden h-9 w-9 shrink-0 items-center justify-center rounded-control text-muted-foreground transition-colors hover:bg-muted hover:text-foreground focus-visible:opacity-100 wide:flex pointer-fine:opacity-0 pointer-fine:group-hover:opacity-100"
                 onclick={() => setArchived(k, !archived)}
                 title={archived ? $t('home.archive.restore') : $t('home.archive.action')}
-                aria-label={archived ? $t('home.archive.restore') : $t('home.archive.action')}
+                aria-label="{archived ? $t('home.archive.restore') : $t('home.archive.action')}: {k.name}"
             >
                 {#if archived}<ArchiveRestore class="h-4 w-4" />{:else}<Archive class="h-4 w-4" />{/if}
             </button>
@@ -219,14 +222,14 @@
     </SwipeableItem>
 {/snippet}
 
-<!-- Computers (lg): a card per group, the archive button on hover. -->
+<!-- Computers (lg): a card per group, the archive button on hover (always shown to a finger). -->
 {#snippet groupCard(k: RecentKimpay, archived: boolean)}
     {@const summary = summaries[k.id]}
     <div class="group relative">
         <a
             href="/k/{k.id}"
             data-sveltekit-preload-data="false"
-            class="flex h-full flex-col gap-3 rounded-card border bg-card p-4 transition-colors duration-150 hover:border-primary/40 hover:bg-muted/40 focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring"
+            class="flex h-full flex-col gap-3 rounded-card border bg-card p-4 transition-colors duration-150 hover:border-primary/40 hover:bg-muted/40"
         >
             <span class="flex min-w-0 items-center gap-3 pr-8">
                 <IconTile size="lg">{k.icon || DEFAULT_GROUP_ICON}</IconTile>
@@ -250,11 +253,11 @@
         </a>
         <button
             type="button"
-            class="absolute right-2 top-2 flex h-9 w-9 items-center justify-center rounded-control text-muted-foreground opacity-0 transition-colors hover:bg-muted hover:text-foreground focus-visible:opacity-100 group-hover:opacity-100 disabled:hidden"
+            class="absolute right-2 top-2 flex h-9 w-9 items-center justify-center rounded-control text-muted-foreground transition-colors hover:bg-muted hover:text-foreground focus-visible:opacity-100 disabled:hidden pointer-fine:opacity-0 pointer-fine:group-hover:opacity-100"
             onclick={() => setArchived(k, !archived)}
             disabled={offlineStore.isOffline && !!auth.user}
             title={archived ? $t('home.archive.restore') : $t('home.archive.action')}
-            aria-label={archived ? $t('home.archive.restore') : $t('home.archive.action')}
+            aria-label="{archived ? $t('home.archive.restore') : $t('home.archive.action')}: {k.name}"
         >
             {#if archived}<ArchiveRestore class="h-4 w-4" />{:else}<Archive class="h-4 w-4" />{/if}
         </button>
@@ -300,7 +303,7 @@
                 {/each}
             </ListGroup>
             {#if showSwipeHint}
-                <p class="px-1 text-xs text-muted-foreground md:hidden">{$t('home.group.swipe_hint')}</p>
+                <p class="px-1 text-xs text-muted-foreground wide:hidden">{$t('home.group.swipe_hint')}</p>
             {/if}
         {:else}
             <p class="rounded-card border bg-card px-4 py-3 text-sm text-muted-foreground">{$t('home.archive.all_archived')}</p>

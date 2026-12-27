@@ -199,6 +199,15 @@ describe("Storage Service", () => {
             expect(queue[0]).toEqual(action2);
         });
 
+        it("puts refused actions back in their place, as if never tried", async () => {
+            const [a1, a2] = [createMockPendingAction("a1"), createMockPendingAction("a2")];
+            await storageService.savePendingAction({ ...a1, attempts: 2, retryAt: 5, refusedAt: 9 });
+            await storageService.savePendingAction({ ...a2, refusedAt: 9 });
+
+            await storageService.requeueActions(["a1"]);
+            expect(await storageService.getPendingActions()).toEqual([a1, { ...a2, refusedAt: 9 }]);
+        });
+
         it("should clear queue", async () => {
             const action1 = createMockPendingAction("a1");
             await storageService.savePendingAction(action1);

@@ -13,6 +13,12 @@ describe('expenseRuns', () => {
         ]);
     });
 
+    it('does not cut between "no" and "not said" (an expense just added)', () => {
+        const items = [{ id: 'a' }, item('b'), { id: 'c' }] as { id: string; is_reimbursement: boolean }[];
+        expect(expenseRuns(items)).toHaveLength(1);
+        expect(expenseRuns(items)[0]!.reimbursement).toBe(false);
+    });
+
     it('stays empty without items', () => {
         expect(expenseRuns([])).toEqual([]);
     });

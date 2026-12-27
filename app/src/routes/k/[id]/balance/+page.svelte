@@ -18,13 +18,14 @@
   import OfflineBanner from '#lib/components/ui/OfflineBanner.svelte';
   import { getActiveKimpayContext } from '#lib/stores/activeKimpay.svelte.js';
   import { opensExpenseSheet } from '#lib/expenseSheet.js';
-  import { formatAmount, convert, DEFAULT_CURRENCY } from '#lib/services/currency.js';
+  import { formatAmount, convert, hasRate, DEFAULT_CURRENCY } from '#lib/services/currency.js';
   import { profileStore, hasHandles } from '#lib/stores/profile.svelte.js';
   import { toasts } from '#lib/stores/toasts.svelte.js';
   import { getErrorMessage } from '#lib/utils/errors.js';
   import { EMOJI_CATEGORIES, DEFAULT_EXPENSE_EMOJI, STORAGE_KEYS, categoryColor, type EmojiCategoryKey } from '#lib/constants.js';
   import { groupStats, spendingByCategory } from '#lib/stats.js';
   import PaymentHandlesSheet from '#lib/components/profile/PaymentHandlesSheet.svelte';
+  import { askWhenBack, recordPayment } from '#lib/components/balance/paidBack.svelte.js';
   import SettleSheet from '#lib/components/balance/SettleSheet.svelte';
   import CategorySheet from '#lib/components/balance/CategorySheet.svelte';
 
@@ -39,78 +40,46 @@
   let exchangeRates = $derived(activeKimpay?.exchangeRates || {});
 
   // Display currency: the group's (which follows it once loaded, or when it
-  // changes), until another one is picked here.
+  // changes), until another one is picked here (and as long as its rate is
+  // known: an amount is never converted 1 for 1).
   let chosenCurrency = $state('');
-  let displayCurrency = $derived(chosenCurrency || kimpayDefaultCurrency);
+  let displayCurrency = $derived(
+      chosenCurrency && hasRate(kimpayDefaultCurrency, chosenCurrency, exchangeRates) ? chosenCurrency : kimpayDefaultCurrency
+  );
+  let hasRates = $derived(hasRate(kimpayDefaultCurrency, kimpayDefaultCurrency === 'EUR' ? 'USD' : 'EUR', exchangeRates));
 
-  // Helper: convert amount to display currency
-  function toDisplayCurrency(amount: number, fromCurrency: string): number {
-    return convert(amount, fromCurrency, displayCurrency || DEFAULT_CURRENCY, exchangeRates);
+  function chooseCurrency(code: string) {
+      if (hasRate(kimpayDefaultCurrency, code, exchangeRates)) chosenCurrency = code;
+      else toasts.error($t('settings.currency.no_rate'));
+  }
+
+  /** An amount in the display currency (in its own without a rate). */
+  function money(amount: number, from = kimpayDefaultCurrency): string {
+      const converted = convert(amount, from, displayCurrency, exchangeRates);
+      return converted === null ? formatAmount(amount, from, $locale) : formatAmount(converted, displayCurrency, $locale);
   }
 
   // Reactive transactions calculation
   let transactions = $derived(activeKimpay?.transactions || []);
+
+  // Left out of every figure here until their exchange rate is known.
+  let awaiting = $derived(activeKimpay?.awaitingRate.length ?? 0);
 
   let isLoading = $derived(activeKimpay?.loading ?? true);
 
   // Recording a payment: the amount due, or part of it, on a chosen day.
   let settling = $state<Transaction | null>(null);
 
-  function openSettleModal(tx: Transaction) {
-      if (offlineStore.isOffline) {
-          toasts.warning($t('balance.reimbursement.offline_unavailable'));
-          return;
-      }
-      settling = tx;
-  }
-
-  /** Record the payment: a reimbursement, in the Kimpay's currency. */
-  async function settle(tx: Transaction, amount = tx.amount, date = new Date().toISOString()) {
-      await activeKimpay.recordReimbursement(tx, $t('balance.reimbursement'), amount, date);
-  }
-
-  // Paid in PayPal or Revolut: back in the app, ask whether it went through
-  // (the payment is not recorded until marked as settled).
-  let opened = $state<{ to: string; service: string; left: boolean } | null>(null);
-
-  $effect(() => {
-      const onVisibility = () => {
-          if (!opened) return;
-          if (document.visibilityState === 'hidden') {
-              opened.left = true;
-              return;
-          }
-          if (!opened.left) return;
-          const { to, service } = opened;
-          opened = null;
-          // Still owed (nobody settled it meanwhile)?
-          const tx = transactions.find((t) => t.from === myId && t.to === to);
-          if (tx && !offlineStore.isOffline) askPaid(tx, service);
-      };
-      document.addEventListener('visibilitychange', onVisibility);
-      return () => document.removeEventListener('visibilitychange', onVisibility);
-  });
-
-  function askPaid(tx: Transaction, service: string) {
-      modals.confirm({
-          title: $t('balance.paid_back.title', { name: getName(tx.to) }),
-          description: $t('balance.paid_back.desc', {
-              amount: formatAmount(toDisplayCurrency(tx.amount, tx.currency), displayCurrency, $locale),
-              service,
-          }),
-          confirmText: $t('balance.paid_back.confirm'),
-          cancelText: $t('balance.paid_back.not_yet'),
-          onConfirm: () => settle(tx),
-      });
-  }
+  // Paid in PayPal or Revolut: back in the app, ask whether it went through.
+  const onpay = askWhenBack(() => activeKimpay, shown);
 
   function getName(id: string) {
       return activeKimpay?.participantsById.get(id)?.name || $t('common.unknown');
   }
 
-  /** "You" for me, the name otherwise. */
-  function label(id: string) {
-      return id === myId ? $t('common.you') : getName(id);
+  /** "You" for me ("you" within a sentence), the name otherwise. */
+  function label(id: string, inSentence = false) {
+      return id === myId ? $t(inSentence ? 'common.you_in_sentence' : 'common.you') : getName(id);
   }
 
   // My debts first, as cards with their actions; the others' in a list.
@@ -118,7 +87,7 @@
   let otherTransactions = $derived(transactions.filter((tx) => !myTransactions.includes(tx)));
 
   function shown(tx: Transaction): string {
-      return formatAmount(toDisplayCurrency(tx.amount, tx.currency), displayCurrency, $locale);
+      return money(tx.amount, tx.currency);
   }
 
   // Someone owes me and cannot pay me in one tap: offer to show my payment
@@ -171,10 +140,6 @@
   // A few figures more, folded until asked for.
   let stats = $derived(groupStats(expenses, kimpayDefaultCurrency, exchangeRates));
   let showStats = $state(false);
-
-  function money(amount: number): string {
-      return formatAmount(toDisplayCurrency(amount, kimpayDefaultCurrency), displayCurrency, $locale);
-  }
 
   // A category opened: its sheet, with its share of the spending.
   let openedCategory = $state<EmojiCategoryKey | null>(null);
@@ -253,13 +218,17 @@
             <!-- The amounts of the page, in another currency if needed. -->
             <SectionLabel title={$t('balance.suggested.title')}>
                 {#snippet actions()}
-                    <div class="flex items-center gap-1.5 text-xs text-muted-foreground">
-                        <span>{$t('balance.display_in')}</span>
-                        <CurrencySelect size="sm" value={displayCurrency} onchange={(code) => chosenCurrency = code} />
-                    </div>
+                    {#if hasRates}
+                        <div class="flex items-center gap-1.5 text-xs text-muted-foreground">
+                            <span>{$t('balance.display_in')}</span>
+                            <CurrencySelect size="sm" bind:value={() => displayCurrency, chooseCurrency} />
+                        </div>
+                    {/if}
                 {/snippet}
             </SectionLabel>
-            {#if transactions.length === 0}
+            {#if awaiting > 0}
+                <p class="px-1 text-sm text-muted-foreground" data-testid="awaiting-rate">{$t('rates.awaiting', { count: String(awaiting) })}</p>
+            {:else if transactions.length === 0}
                 <!-- Nobody owes anybody. -->
                 <p class="flex items-center gap-2.5 rounded-card bg-success-soft px-4 py-3 text-base font-semibold text-success" data-testid="settled">
                     <CircleCheck class="h-5 w-5 shrink-0" />
@@ -274,8 +243,8 @@
                     amount={shown(tx)}
                     payAmount={tx.amount}
                     payCurrency={tx.currency}
-                    onSettle={() => openSettleModal(tx)}
-                    onpay={(service) => (opened = { to: tx.to, service, left: false })}
+                    onSettle={() => settling = tx}
+                    onpay={(service) => onpay(tx, service)}
                 />
             {/each}
             {#if otherTransactions.length > 0}
@@ -285,7 +254,7 @@
                         <button
                             type="button"
                             class="flex w-full min-h-14 items-center gap-3 px-4 py-3 text-left transition-colors duration-150 first:rounded-t-[inherit] last:rounded-b-[inherit] focus-ring-inset hover:bg-muted/60 disabled:pointer-events-none"
-                            onclick={() => openSettleModal(tx)}
+                            onclick={() => settling = tx}
                             disabled={!myId}
                         >
                             <PaymentPair
@@ -308,7 +277,7 @@
                 <SectionLabel title={$t('balance.categories.title')} />
                 <div class="space-y-3 rounded-card border bg-card px-4 pb-2 pt-4">
                     <div class="flex items-baseline justify-between gap-3">
-                        <span class="text-2xl font-bold tabular-nums">{formatAmount(toDisplayCurrency(categoriesTotal, kimpayDefaultCurrency), displayCurrency, $locale)}</span>
+                        <span class="text-2xl font-bold tabular-nums">{money(categoriesTotal)}</span>
                         <span class="text-sm text-muted-foreground">{$t('expense.list.count', { count: String(stats.expenseCount) })}</span>
                     </div>
                     <!-- The whole at a glance, once there is more than one
@@ -332,11 +301,11 @@
                                     onclick={() => openCategory(category.key)}
                                     class="flex min-h-11 w-full items-center gap-2.5 rounded-control px-2 text-left transition-colors duration-150 hover:bg-muted/60 focus-ring-inset"
                                 >
-                                    <span class="h-2.5 w-2.5 shrink-0 rounded-[3px]" style="background-color: {categoryColor(category.key)}" aria-hidden="true"></span>
+                                    <span class="h-2.5 w-2.5 shrink-0 rounded-bar" style="background-color: {categoryColor(category.key)}" aria-hidden="true"></span>
                                     <span class="shrink-0 text-base" aria-hidden="true">{EMOJI_CATEGORIES[category.key]!.emojis[0]}</span>
                                     <span class="min-w-0 truncate text-sm font-medium">{$t(EMOJI_CATEGORIES[category.key]!.labelKey)}</span>
                                     <span class="flex-1 text-sm text-muted-foreground tabular-nums">{percent.format(category.share)}</span>
-                                    <span class="shrink-0 text-base font-semibold tabular-nums">{formatAmount(toDisplayCurrency(category.amount, kimpayDefaultCurrency), displayCurrency, $locale)}</span>
+                                    <span class="shrink-0 text-base font-semibold tabular-nums">{money(category.amount)}</span>
                                 </button>
                             </li>
                         {/each}
@@ -381,14 +350,14 @@
 <PaymentHandlesSheet isOpen={isPaymentOpen} onClose={() => isPaymentOpen = false} onSaved={showMyHandles} />
 <SettleSheet
     tx={settling}
-    from={settling ? label(settling.from) : ''}
-    to={settling ? label(settling.to) : ''}
+    from={settling ? label(settling.from, true) : ''}
+    to={settling ? label(settling.to, true) : ''}
     {displayCurrency}
     {exchangeRates}
     onClose={() => settling = null}
     onConfirm={async (amount, date) => {
         try {
-            await settle(settling!, amount, date);
+            await recordPayment(activeKimpay, settling!, amount, date);
         } catch (e) {
             console.error("Failed to record the reimbursement", e);
             toasts.error(getErrorMessage(e, $t));

@@ -5,6 +5,8 @@ export interface Toast {
     message: string;
     type: 'success' | 'error' | 'info' | 'warning';
     duration?: number;
+    /** When it was added (ms) */
+    at: number;
     /** One thing to do about it ("Undo"), in the toast */
     action?: { label: string; run: () => void };
 }
@@ -26,7 +28,7 @@ function createToastStore() {
 
     function add(message: string, type: Toast['type'] = 'info', duration = 4000, action?: Toast['action']) {
         const id = crypto.randomUUID();
-        const toast: Toast = action ? { id, message, type, duration, action } : { id, message, type, duration };
+        const toast: Toast = { id, message, type, duration, at: Date.now(), ...(action && { action }) };
 
         update(toasts => {
             const next = [...toasts, toast];

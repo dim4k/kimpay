@@ -1,6 +1,6 @@
 <script lang="ts">
     import { Bug, Camera, Coins, Download, Eye, Languages, LoaderCircle, LogOut, Pencil, Sun, UserPlus, Wallet } from "@lucide/svelte";
-    import { slide } from 'svelte/transition';
+    import { slide } from '#lib/transitions.js';
     import { page } from '$app/state';
     import { t, locale, LOCALE_NAMES } from '#lib/i18n.js';
     import { theme, type ThemeChoice } from '#lib/theme.js';
@@ -13,10 +13,12 @@
     import { toasts } from '#lib/stores/toasts.svelte.js';
     import { profileStore, hasHandles } from '#lib/stores/profile.svelte.js';
     import { userService } from '#lib/services/user.js';
+    import { lighterPhoto } from '#lib/services/ocr.js';
     import { DEFAULT_CURRENCY } from '#lib/services/currency.js';
     import { DEFAULT_GROUP_ICON, NAME_MAX_LENGTH } from '#lib/constants.js';
     import { getErrorMessage } from '#lib/utils/errors.js';
     import { haptic } from '#lib/utils/haptic.js';
+    import { confirmUnsaved } from '#lib/unsaved.js';
     import Avatar from '#lib/components/ui/Avatar.svelte';
     import ListGroup from '#lib/components/ui/ListGroup.svelte';
     import ListRow from '#lib/components/ui/ListRow.svelte';
@@ -99,20 +101,23 @@
     }
 
     function changeIdentity() {
-        if (!kimpay) return;
-        onClose();
-        modals.identity({ kimpayId: kimpay.id });
+        const kimpayId = kimpay?.id;
+        if (kimpayId) requestClose(() => modals.identity({ kimpayId }));
     }
 
     let isSavingPhoto = $state(false);
 
+    /** A face shown at 64 px at most needs no more. */
+    const AVATAR_MAX_KB = 300;
+
     async function changeAvatar(e: Event) {
         const input = e.target as HTMLInputElement;
-        const file = input.files?.[0];
+        const picked = input.files?.[0];
         input.value = '';
-        if (!file) return;
+        if (!picked) return;
         isSavingPhoto = true;
         try {
+            const file = await lighterPhoto(picked, AVATAR_MAX_KB);
             // The account photo is copied to the groups' participants by the server.
             if (auth.user) auth.setUser(await userService.updateAvatar(auth.user.id, file));
             else await activeKimpayGlobal.instance?.updateMyAvatar(file);
@@ -135,7 +140,7 @@
             onConfirm: async () => {
                 if (!auth.user) return;
                 auth.setUser(await userService.removeAvatar(auth.user.id));
-                isEditingAccount = false;
+                if (!nameChanged) isEditingAccount = false;
             },
         });
     }
@@ -144,22 +149,41 @@
     let isEditingAccount = $state(false);
     let accountName = $state('');
     let isSavingName = $state(false);
+    let nameChanged = $derived(isEditingAccount && accountName.trim() !== (auth.user?.name ?? ''));
 
     function editAccount() {
         accountName = auth.user?.name ?? '';
         isEditingAccount = true;
     }
 
-    async function saveName() {
-        if (!auth.user || !accountName.trim()) return;
+    /**
+     * Leaves the panel (for `then`, another dialog, if any): asked first when
+     * the name typed is not saved. Exported for the sheet around it.
+     */
+    export function requestClose(then?: () => void) {
+        const leave = () => {
+            onClose();
+            then?.();
+        };
+        if (!nameChanged || isSavingName) return leave();
+        confirmUnsaved({
+            save: accountName.trim() ? async () => { if (await saveName()) leave(); } : undefined,
+            discard: leave,
+        });
+    }
+
+    async function saveName(): Promise<boolean> {
+        if (!auth.user || !accountName.trim() || isSavingName) return false;
         isSavingName = true;
         try {
             auth.setUser(await userService.updatePreferences(auth.user.id, { name: accountName.trim() }));
             isEditingAccount = false;
             toasts.success($t('common.saved'));
+            return true;
         } catch (e) {
             console.error('Failed to save name', e);
             toasts.error(getErrorMessage(e, $t));
+            return false;
         } finally {
             isSavingName = false;
         }
@@ -186,40 +210,47 @@
 <div class="space-y-4">
     <!-- Who I am: the account (one photo, one name), and who I am in this group -->
     <div class="space-y-3">
-        <div class="flex items-center gap-3">
+        <!-- Text enlarged a lot: the name goes under the photo. -->
+        <div class="flex flex-wrap items-center gap-3">
             <div class="group relative shrink-0">
                 <Avatar name={name} record={photoRecord} class="h-12 w-12 text-base" />
                 {#if canChangePhoto}
                     <button
-                        class="absolute inset-0 flex items-center justify-center rounded-full bg-black/40 transition-opacity {isSavingPhoto ? 'opacity-100' : 'opacity-0 group-hover:opacity-100 focus-visible:opacity-100'}"
+                        class="group/photo absolute inset-0 rounded-full"
                         onclick={() => fileInput?.click()}
                         disabled={isSavingPhoto}
                         aria-label={$t('user_settings.avatar.change')}
                     >
-                        {#if isSavingPhoto}
-                            <LoaderCircle class="h-5 w-5 animate-spin text-white" />
-                        {:else}
-                            <Camera class="h-5 w-5 text-white" />
+                        <!-- With a mouse: over the photo, on hover / focus. To a finger: a badge, always. -->
+                        <span class="absolute inset-0 items-center justify-center rounded-full bg-black/40 transition-opacity {isSavingPhoto ? 'flex' : 'hidden opacity-0 group-hover:opacity-100 group-focus-visible/photo:opacity-100 pointer-fine:flex'}">
+                            {#if isSavingPhoto}
+                                <LoaderCircle class="h-5 w-5 animate-spin text-white" />
+                            {:else}
+                                <Camera class="h-5 w-5 text-white" />
+                            {/if}
+                        </span>
+                        {#if !isSavingPhoto}
+                            <span class="absolute -bottom-1 -right-1 flex h-5.5 w-5.5 items-center justify-center rounded-full border-2 border-card bg-primary text-primary-foreground pointer-fine:hidden">
+                                <Camera class="h-3 w-3" />
+                            </span>
                         {/if}
                     </button>
                     <input type="file" accept="image/*" class="hidden" bind:this={fileInput} onchange={changeAvatar} />
                 {/if}
             </div>
-            <div class="min-w-0 flex-1">
+            <div class="min-w-0 flex-1 basis-40">
                 <ModalHeader
                     title={name}
                     description={auth.user ? auth.user.email : !kimpay ? $t('profile.guest_desc') : undefined}
                     align="start"
-                    {onClose}
-                >
-                    {#snippet actions()}
-                        {#if auth.user && !isEditingAccount && !offlineStore.isOffline}
-                            <Button variant="ghost" size="icon" class="text-muted-foreground" onclick={editAccount} aria-label={$t('profile.edit_account')} title={$t('profile.edit_account')}>
-                                <Pencil />
-                            </Button>
-                        {/if}
-                    {/snippet}
-                </ModalHeader>
+                    onClose={() => requestClose()}
+                    actions={auth.user && !isEditingAccount && !offlineStore.isOffline ? editAction : undefined}
+                />
+                {#snippet editAction()}
+                    <Button variant="ghost" size="icon" class="text-muted-foreground" onclick={editAccount} aria-label={$t('profile.edit_account')} title={$t('profile.edit_account')}>
+                        <Pencil />
+                    </Button>
+                {/snippet}
             </div>
         </div>
 
@@ -227,7 +258,7 @@
             <div class="space-y-3 rounded-card border bg-card p-3" transition:slide={{ duration: 150 }}>
                 <div class="space-y-2">
                     <Label for="account-name">{$t('user_settings.account.name')}</Label>
-                    <Input id="account-name" bind:value={accountName} maxlength={NAME_MAX_LENGTH} placeholder={$t('user_settings.account.name_placeholder')} onkeydown={(e) => e.key === 'Enter' && saveName()} />
+                    <Input id="account-name" bind:value={accountName} maxlength={NAME_MAX_LENGTH} placeholder={$t('user_settings.account.name_placeholder')} autocomplete="name" enterkeyhint="done" onkeydown={(e) => e.key === 'Enter' && saveName()} />
                 </div>
                 <div class="flex flex-wrap items-center gap-2">
                     {#if auth.user?.avatar}
@@ -248,7 +279,7 @@
                         : $t('profile.in_group', { name: `${kimpay.icon || DEFAULT_GROUP_ICON} ${kimpay.name}` })}
                 </span>
                 {#if !offlineStore.isOffline}
-                    <button onclick={changeIdentity} class="ml-auto font-semibold text-primary hover:underline">
+                    <button onclick={changeIdentity} class="-my-2.5 -mr-2 ml-auto px-2 py-2.5 font-semibold text-primary hover:underline">
                         {me ? $t('profile.not_me') : $t('identity.title')}
                     </button>
                 {/if}
@@ -259,7 +290,7 @@
     {#if auth.expired}
         <SessionExpired onLogin={onClose} />
     {:else if !auth.user}
-        <div class="flex gap-2">
+        <div class="flex flex-wrap gap-2">
             <Button size="sm" class="flex-1" onclick={() => { onClose(); modals.register({}); }}>
                 <UserPlus />
                 {$t('register.button')}
@@ -293,7 +324,7 @@
     <ListGroup>
         <ListRow icon={Sun} title={$t('menu.theme')}>
             {#snippet trailing()}
-                <SegmentedControl options={themeOptions} value={$themeChoice} label={$t('menu.theme')} onchange={theme.choose} class="w-48" />
+                <SegmentedControl options={themeOptions} value={$themeChoice} label={$t('menu.theme')} onchange={theme.choose} fit class="w-42 gap-0 min-[24rem]:w-48 min-[24rem]:gap-1" />
             {/snippet}
         </ListRow>
         <ListRow icon={Languages} title={$t('menu.language')} value={LOCALE_NAMES[$locale] ?? $locale} onclick={() => isLangOpen = true} />
@@ -307,7 +338,7 @@
 
     {#if auth.user}
         <ListGroup>
-            <ListRow icon={LogOut} tone="danger" title={$t('auth.logout')} onclick={() => { onClose(); modals.logout(); }} />
+            <ListRow icon={LogOut} tone="danger" title={$t('auth.logout')} onclick={() => requestClose(() => modals.logout())} />
         </ListGroup>
     {/if}
 

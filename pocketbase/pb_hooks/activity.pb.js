@@ -5,8 +5,8 @@
 // through the API is logged once it succeeded (see lib/activity.js), with the
 // participant who made it (header sent by the app, checked against the group).
 //
-// Changes made by other hooks (group creation, merge) go through `txApp` and
-// are not seen here: the merge route logs its own line.
+// Changes made by other hooks (group creation, merge, restore) go through
+// `txApp` and are not seen here: they log their own line.
 // =============================================================================
 
 // --- Expenses ---------------------------------------------------------------
@@ -53,10 +53,11 @@ onRecordDeleteRequest((e) => {
     const kimpayId = record.getString("kimpay");
     const actor = activity.actorOf(e, kimpayId);
     const data = activity.expenseData(e.app, record);
+    const copy = require(`${__hooks}/lib/restore.js`).copyOf(e.app, record);
     const reimbursement = record.getBool("is_reimbursement");
     e.next();
 
-    activity.log(e.app, kimpayId, reimbursement ? "reimbursement_deleted" : "expense_deleted", actor, record.id, data);
+    activity.log(e.app, kimpayId, reimbursement ? "reimbursement_deleted" : "expense_deleted", actor, record.id, data, copy);
 }, "expenses");
 
 // --- Members ----------------------------------------------------------------
@@ -133,4 +134,44 @@ routerAdd("GET", "/api/kimpay/{id}/activity", (e) => {
 
     const records = e.app.findRecordsByFilter("activities", "kimpay = {:id}", "-created", 200, 0, { id: id });
     return e.json(200, records);
+});
+
+// =============================================================================
+// POST /api/kimpay/{id}/activity/{activityId}/restore: a deleted expense (or
+// reimbursement) back in the group, as it was, without its photos. Once only.
+// See lib/restore.js.
+//
+// SECURITY: a hook bypasses the API rules. Whoever may edit the group (its
+// update rule, like /api/kimpay/{id}/currency) may restore, account or not.
+// The read-only link never gives the group's ID, so it cannot. The answers
+// tell nothing the history does not already show.
+// =============================================================================
+
+routerAdd("POST", "/api/kimpay/{id}/activity/{activityId}/restore", (e) => {
+    const id = String(e.request.pathValue("id") || "");
+    const activityId = String(e.request.pathValue("activityId") || "");
+    const notFound = () => e.json(404, { message: "Not found" });
+    if (!/^[a-zA-Z0-9]{15}$/.test(id) || !/^[a-z0-9]{15}$/.test(activityId)) return notFound();
+
+    let kimpay;
+    try {
+        kimpay = e.app.findRecordById("kimpays", id);
+    } catch (err) {
+        return notFound();
+    }
+
+    const info = e.requestInfo();
+    const allowed = (rule) => {
+        try {
+            return e.app.canAccessRecord(kimpay, info, rule);
+        } catch (err) {
+            return false; // Invalid rule or db error: deny
+        }
+    };
+    if (!allowed(kimpay.collection().viewRule)) return notFound();
+    if (!allowed(kimpay.collection().updateRule)) return e.json(403, { message: "Forbidden" });
+
+    const { actorOf } = require(`${__hooks}/lib/activity.js`);
+    const result = require(`${__hooks}/lib/restore.js`).restore(e.app, id, activityId, actorOf(e, id));
+    return e.json(result.status, result.body);
 });

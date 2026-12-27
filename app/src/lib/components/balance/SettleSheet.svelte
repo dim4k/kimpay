@@ -1,10 +1,11 @@
 <script lang="ts">
-    import { untrack } from "svelte";
+    import { tick, untrack } from "svelte";
     import { Calendar as CalendarIcon, Check } from "@lucide/svelte";
     import { t, locale } from '#lib/i18n.js';
     import type { Transaction } from '#lib/balance.js';
     import { convert, formatAmount, getSymbol } from '#lib/services/currency.js';
     import { fromMinor, toMinor } from '#lib/split.js';
+    import { confirmUnsaved } from '#lib/unsaved.js';
     import { formatDecimal, parseDecimal } from '#lib/utils/amount.js';
     import { dayLabel, toLocalISODate } from '#lib/utils/date.js';
     import { Button } from '#lib/components/ui/button/index.js';
@@ -43,6 +44,8 @@
     let due = $derived(tx ? toCent(tx.amount) : 0);
     let amount = $state('');
     let date = $state(toLocalISODate());
+    // As it opened, to tell what was changed.
+    let initial = $state({ amount: '', date: '' });
     let savedDay = $derived(edit ? edit.date.slice(0, 10) : '');
     let opened = $derived(tx ? `${tx.from}>${tx.to}>${due}>${savedDay}` : null);
     $effect(() => {
@@ -50,6 +53,7 @@
         untrack(() => {
             amount = formatDecimal(due, $locale);
             date = savedDay || toLocalISODate();
+            initial = { amount, date };
             pickingDate = false;
         });
     });
@@ -57,11 +61,35 @@
     let value = $derived(toCent(parseDecimal(amount)));
     let tooMuch = $derived(!edit && value > due);
     let remaining = $derived(!edit && value > 0 && !tooMuch ? toCent(due - value) : 0);
+    // In the currency shown, when it is another one and its rate is known.
+    let inDisplay = $derived(
+        value > 0 && displayCurrency && displayCurrency !== currency ? convert(value, currency, displayCurrency, exchangeRates) : null
+    );
     let today = $derived(toLocalISODate());
     // The day, as in the expense form: a row, the calendar when tapped.
     let pickingDate = $state(false);
     let dateSummary = $derived(dayLabel(date, $locale, { today: $t('datepicker.today'), yesterday: $t('date.yesterday') }));
     let isSaving = $state(false);
+
+    // The focus follows: in the calendar, then back on the row.
+    let dateArea = $state<HTMLElement>();
+
+    async function showCalendar(shown: boolean) {
+        pickingDate = shown;
+        await tick();
+        dateArea?.querySelector<HTMLElement>(shown ? '[data-iso][tabindex="0"]' : 'button')?.focus();
+    }
+
+    // Closed with the amount or the date changed: asked first (recorded from
+    // the question, if it can be).
+    let changed = $derived(date !== initial.date || value !== toCent(parseDecimal(initial.amount)));
+
+    function requestClose() {
+        if (isSaving) return;
+        if (!changed) onClose();
+        else confirmUnsaved({ save: value > 0 && !tooMuch ? confirm : undefined, discard: onClose });
+    }
+
     let title = $derived(edit ? $t('expense.reimbursement.edit') : $t('balance.settle.modal.title'));
 
     async function confirm() {
@@ -88,13 +116,13 @@
     </Button>
 {/snippet}
 
-<Modal isOpen={!!tx} onClose={isSaving ? undefined : onClose} variant="sheet" label={title} footer={tx ? footer : undefined}>
+<Modal isOpen={!!tx} onClose={isSaving ? undefined : requestClose} variant="sheet" label={title} footer={tx ? footer : undefined}>
     {#snippet header()}
         <ModalHeader
             {title}
             description={edit ? `${from} → ${to}` : $t('balance.settle.sheet.desc', { from, to })}
             align="start"
-            onClose={isSaving ? undefined : onClose}
+            onClose={isSaving ? undefined : requestClose}
         />
     {/snippet}
     {#if tx}
@@ -121,23 +149,24 @@
                     {$t('balance.settle.too_much', { amount: formatAmount(due, tx.currency, $locale) })}
                 {:else if remaining > 0}
                     {$t('balance.settle.remaining', { amount: formatAmount(remaining, tx.currency, $locale) })}
-                {:else if displayCurrency && displayCurrency !== tx.currency && value > 0}
-                    ≈ {formatAmount(convert(value, tx.currency, displayCurrency, exchangeRates), displayCurrency, $locale)}
+                {:else if inDisplay !== null}
+                    ≈ {formatAmount(inDisplay, displayCurrency, $locale)}
                 {:else if !edit}
                     {$t('balance.settle.partial_hint')}
                 {/if}
             </p>
         </div>
 
+        <div bind:this={dateArea}>
         {#if pickingDate}
-            <Calendar bind:value={date} max={today} label={$t('expense.form.date_label')} onselect={() => (pickingDate = false)} />
+            <Calendar bind:value={date} max={today} label={$t('expense.form.date_label')} onselect={() => showCalendar(false)} />
         {:else}
             <ListGroup>
-                <SummaryRow label={$t('expense.form.date_label')} icon={CalendarIcon} onclick={() => (pickingDate = true)}>
+                <SummaryRow label={$t('expense.form.date_label')} icon={CalendarIcon} onclick={() => showCalendar(true)}>
                     <span class="truncate first-letter:uppercase">{dateSummary}</span>
                 </SummaryRow>
             </ListGroup>
         {/if}
-
+        </div>
     {/if}
 </Modal>

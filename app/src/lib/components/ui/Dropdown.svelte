@@ -1,7 +1,7 @@
 <script lang="ts">
     import type { Snippet } from 'svelte';
     import { ChevronDown } from "@lucide/svelte";
-    import { slide } from 'svelte/transition';
+    import { slide } from '#lib/transitions.js';
     import { cn } from '#lib/utils/cn.js';
     import { dismissable } from '#lib/attachments/dismissable.js';
 
@@ -26,6 +26,8 @@
         triggerClass?: string;
         /** Accessible label of the trigger */
         label?: string;
+        /** The current choice, read out after the label ("Sort: Date") */
+        valueText?: string | undefined;
     }
 
     let {
@@ -35,7 +37,8 @@
         items,
         class: className = '',
         triggerClass = '',
-        label
+        label,
+        valueText
     }: Props = $props();
 
     let isOpen = $state(false);
@@ -104,7 +107,7 @@
         onkeydown={onTriggerKeydown}
         aria-haspopup="listbox"
         aria-expanded={isOpen}
-        aria-label={label}
+        aria-label={label && valueText ? `${label}: ${valueText}` : label}
         class={cn("flex items-center gap-1.5 rounded-control bg-muted font-medium text-foreground transition-colors hover:bg-muted/70", sizeClasses[size], triggerClass)}
     >
         {@render trigger(isOpen)}
@@ -118,7 +121,7 @@
             tabindex="-1"
             onkeydown={navigate}
             {@attach focusSelected}
-            class="absolute top-full mt-1 z-50 min-w-[10rem] max-h-64 overflow-y-auto rounded-control border bg-card py-1 text-card-foreground shadow-xl {positionClasses[position]}"
+            class="absolute top-full mt-1 z-popover min-w-[10rem] max-h-64 overflow-y-auto rounded-control border bg-card py-1 text-card-foreground shadow-xl {positionClasses[position]}"
             transition:slide={{ duration: 150 }}
         >
             {@render items(close)}

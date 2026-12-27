@@ -1,9 +1,14 @@
 <script lang="ts">
   import { onMount } from 'svelte';
-  import { X, Download } from '@lucide/svelte';
-  import { fly } from 'svelte/transition';
+  import { Check, Copy, Download, Share, SquarePlus, X } from '@lucide/svelte';
+  import { fly } from '#lib/transitions.js';
   import { t } from '#lib/i18n.js';
   import { installStore } from '#lib/stores/install.svelte.js';
+  import { activeKimpayGlobal } from '#lib/stores/activeKimpayGlobal.svelte.js';
+  import { auth } from '#lib/stores/auth.svelte.js';
+  import { toasts } from '#lib/stores/toasts.svelte.js';
+  import { personalInviteLink } from '#lib/utils/members.js';
+  import { copyLink } from '#lib/utils/share.js';
   import Modal from '#lib/components/ui/modals/Modal.svelte';
   import ModalHeader from '#lib/components/ui/modals/ModalHeader.svelte';
   import { get, set } from 'idb-keyval';
@@ -62,12 +67,34 @@
     showPrompt = false;
     installStore.showIOSInstructions = false;
   }
+
+  // An app installed on an iPhone does not share Safari's storage: without an
+  // account, it opens with no group. The link of the one on screen, mine,
+  // opens it there as me.
+  let groupLink = $derived.by(() => {
+    const kimpay = page.url.pathname.startsWith('/k/') ? activeKimpayGlobal.kimpay : null;
+    if (auth.isValid || !kimpay) return null;
+    const link = `${window.location.origin}/k/${kimpay.id}`;
+    const me = activeKimpayGlobal.myParticipant;
+    return me ? personalInviteLink(link, me.id) : link;
+  });
+  let copied = $state(false);
+
+  async function copyGroupLink() {
+    if (!groupLink) return;
+    if (!(await copyLink(groupLink))) {
+        toasts.error($t('share.copy_error'));
+        return;
+    }
+    copied = true;
+    setTimeout(() => (copied = false), 2000);
+  }
 </script>
 
 {#if visible}
   <div 
     transition:fly={{ y: 50, duration: 500 }}
-    class="fixed bottom-[calc(4.75rem+env(safe-area-inset-bottom))] left-4 right-4 z-40 md:bottom-6 mx-auto flex max-w-lg items-center justify-between gap-3 rounded-card border bg-card/95 p-4 text-card-foreground shadow-2xl backdrop-blur-md"
+    class="fixed bottom-[calc(4.75rem+env(safe-area-inset-bottom))] left-4 right-4 z-header wide:bottom-6 mx-auto flex max-w-lg items-center justify-between gap-3 rounded-card border bg-card/95 p-4 text-card-foreground shadow-2xl backdrop-blur-md"
   >
     <div class="flex items-center gap-3">
         <IconTile tone="primary"><Download /></IconTile>
@@ -106,14 +133,26 @@
         onClose={() => (installStore.showIOSInstructions = false)}
     />
 
-    <div class="flex flex-col items-center gap-3 text-center">
-        <p class="text-sm text-muted-foreground">
-            1. {$t('install.ios.step1')} <strong class="text-primary">{$t('install.ios.share')}</strong> <svg class="inline w-4 h-4 text-primary" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M8.684 13.342C8.886 12.938 9 12.482 9 12c0-.482-.114-.938-.316-1.342m0 2.684a3 3 0 110-2.684m0 2.684l6.632 3.316m-6.632-6l6.632-3.316m0 0a3 3 0 105.367-2.684 3 3 0 00-5.367 2.684zm0 9.316a3 3 0 105.368 2.684 3 3 0 00-5.368-2.684z"></path></svg>
-        </p>
-        <p class="text-sm text-muted-foreground">
-            2. {$t('install.ios.step2')} <strong class="text-primary">{$t('install.ios.add_to_home')}</strong> <svg class="inline w-4 h-4 text-primary" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 6v6m0 0v6m0-6h6m-6 0H6"></path></svg>
-        </p>
-    </div>
-    <!-- Arrow pointing at the Safari toolbar (bottom of the screen) -->
-    <div class="absolute -bottom-10 left-1/2 -translate-x-1/2 w-0 h-0 border-l-10 border-l-transparent border-r-10 border-r-transparent border-t-10 border-t-card sm:hidden"></div>
+    <ol class="flex flex-col items-center gap-3 text-center text-sm text-muted-foreground">
+        <li>
+            1. {$t('install.ios.step1')} <strong class="text-primary">{$t('install.ios.share')}</strong> <Share class="inline h-4 w-4 text-primary" />
+        </li>
+        <li>
+            2. {$t('install.ios.step2')} <strong class="text-primary">{$t('install.ios.add_to_home')}</strong> <SquarePlus class="inline h-4 w-4 text-primary" />
+        </li>
+        {#if groupLink}
+            <li>3. {$t('install.ios.step3')}</li>
+        {/if}
+    </ol>
+    {#if groupLink}
+        <Button variant="soft" class="w-full" onclick={copyGroupLink}>
+            {#if copied}
+                <Check />
+                {$t('share.copy_success')}
+            {:else}
+                <Copy />
+                {$t('share.copy_button')}
+            {/if}
+        </Button>
+    {/if}
 </Modal>

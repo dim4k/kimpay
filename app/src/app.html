@@ -4,23 +4,45 @@
         <meta charset="utf-8" />
         <!-- The app handles its own i18n: browser auto-translation replaces text nodes and breaks Svelte updates -->
         <meta name="google" content="notranslate" />
+        <link rel="manifest" href="/manifest.json" />
+        <!-- The header's color; follows the theme (below, then lib/theme.ts). -->
+        <meta name="theme-color" content="#ffffff" />
         <script>
-            // Set the real language before first paint (same logic as getInitialLocale in lib/i18n.ts)
+            // Before the first paint: the language (same logic as
+            // getInitialLocale in lib/i18n.ts), with its manifest, and the
+            // theme (same key, values and colors as lib/theme.ts).
             (function () {
+                var root = document.documentElement;
+                var read = function (key) {
+                    try {
+                        return localStorage.getItem(key);
+                    } catch (e) {
+                        return null;
+                    }
+                };
+
                 var supported = ["en", "fr", "de", "es", "pt"];
-                var lang = null;
-                try {
-                    lang = localStorage.getItem("locale");
-                } catch (e) {}
+                var lang = read("locale");
                 if (supported.indexOf(lang) === -1) {
-                    lang = ((navigator.language || "").split("-")[0]);
+                    lang = (navigator.language || "").split("-")[0];
                 }
-                document.documentElement.lang = supported.indexOf(lang) === -1 ? "en" : lang;
+                if (supported.indexOf(lang) === -1) lang = "en";
+                root.lang = lang;
+                if (lang !== "en") {
+                    document.querySelector('link[rel="manifest"]').setAttribute("href", "/manifest." + lang + ".json");
+                }
+
+                var theme = read("theme");
+                if (theme === "dark" || (theme !== "light" && matchMedia("(prefers-color-scheme: dark)").matches)) {
+                    root.classList.add("dark");
+                    document.querySelector('meta[name="theme-color"]').setAttribute("content", "#0f172a");
+                }
             })();
         </script>
+        <!-- resizes-content: the keyboard of Android pushes the sheets up instead of covering their buttons. -->
         <meta
             name="viewport"
-            content="width=device-width, initial-scale=1, viewport-fit=cover"
+            content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content"
         />
 
         <!-- iOS PWA Support -->
@@ -34,26 +56,23 @@
         <meta name="apple-mobile-web-app-title" content="Kimpay" />
 
         <!-- Link previews (WhatsApp, Slack...): crawlers don't run JS, so
-             these must be in the static shell, not in <svelte:head>. -->
+             these must be in the static shell, not in <svelte:head>. A word
+             that suits every page here; nginx.conf replaces the four texts
+             for an invitation (/k/...) and in the sender's language (?l=fr):
+             keep both files in step (tests/unit/shell.test.ts checks it). -->
         <meta property="og:type" content="website" />
         <meta property="og:site_name" content="Kimpay" />
         <meta property="og:title" content="Kimpay - Split expenses, not friendships" />
-        <meta property="og:description" content="You've been invited to a Kimpay. Add your expenses, and Kimpay works out who owes whom, to the cent." />
-        <meta property="og:image" content="https://app.kimpay.io/og-image.jpg" />
+        <meta property="og:description" content="Create a group in ten seconds, add your expenses, and Kimpay works out who owes whom, to the cent. Free, no account needed." />
+        <meta property="og:image" content="https://app.kimpay.io/og-home.en.jpg" />
         <meta property="og:image:width" content="1200" />
         <meta property="og:image:height" content="630" />
         <meta property="og:image:alt" content="Kimpay: split expenses, not friendships" />
         <meta name="twitter:card" content="summary_large_image" />
+        <!-- One variable file: every weight is in it. -->
         <link
             rel="preload"
-            href="/fonts/Outfit-Regular.woff2"
-            as="font"
-            type="font/woff2"
-            crossorigin
-        />
-        <link
-            rel="preload"
-            href="/fonts/Outfit-Bold.woff2"
+            href="/fonts/Outfit.woff2"
             as="font"
             type="font/woff2"
             crossorigin
@@ -62,86 +81,11 @@
             @font-face {
                 font-family: "Outfit";
                 font-style: normal;
-                font-weight: 300;
+                font-weight: 100 900;
                 font-display: swap;
-                src: url(/fonts/Outfit-Light.woff2) format("woff2");
-            }
-            @font-face {
-                font-family: "Outfit";
-                font-style: normal;
-                font-weight: 400;
-                font-display: swap;
-                src: url(/fonts/Outfit-Regular.woff2) format("woff2");
-            }
-            @font-face {
-                font-family: "Outfit";
-                font-style: normal;
-                font-weight: 500;
-                font-display: swap;
-                src: url(/fonts/Outfit-Medium.woff2) format("woff2");
-            }
-            @font-face {
-                font-family: "Outfit";
-                font-style: normal;
-                font-weight: 600;
-                font-display: swap;
-                src: url(/fonts/Outfit-SemiBold.woff2) format("woff2");
-            }
-            @font-face {
-                font-family: "Outfit";
-                font-style: normal;
-                font-weight: 700;
-                font-display: swap;
-                src: url(/fonts/Outfit-Bold.woff2) format("woff2");
+                src: url(/fonts/Outfit.woff2) format("woff2");
             }
         </style>
-
-        <!-- Structured Data -->
-        <script type="application/ld+json">
-            {
-                "@context": "https://schema.org",
-                "@graph": [
-                    {
-                        "@type": "WebSite",
-                        "name": "Kimpay",
-                        "url": "https://kimpay.io"
-                    },
-                    {
-                        "@type": "Organization",
-                        "@id": "https://kimpay.io/#organization",
-                        "url": "https://kimpay.io",
-                        "logo": "https://kimpay.io/logo.png",
-                        "name": "Kimpay"
-                    },
-                    {
-                        "@type": "WebApplication",
-                        "name": "Kimpay",
-                        "url": "https://kimpay.io",
-                        "image": "https://kimpay.io/logo.png",
-                        "screenshot": "https://kimpay.io/marketing_final.png",
-                        "description": "Simple expense sharing for groups. Split bills, track shared costs, and settle debts easily.",
-                        "applicationCategory": "FinanceApplication",
-                        "operatingSystem": "Any",
-                        "author": {
-                            "@id": "https://kimpay.io/#organization"
-                        },
-                        "offers": {
-                            "@type": "Offer",
-                            "price": "0",
-                            "priceCurrency": "USD"
-                        },
-                        "featureList": [
-                            "Expense tracking",
-                            "Group expense sharing",
-                            "Smart debt settlement",
-                            "Multi-language support",
-                            "Dark mode",
-                            "PWA support"
-                        ]
-                    }
-                ]
-            }
-        </script>
 
         %sveltekit.head%
     </head>

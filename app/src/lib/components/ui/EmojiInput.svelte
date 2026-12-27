@@ -55,6 +55,12 @@
       return searchEmojis(text, categories.flatMap((c) => c.emojis), keywords, extra);
   });
 
+  // Read out while typing: how many are left.
+  let found = $derived.by(() => {
+      if (!results) return '';
+      return results.length > 0 ? $t('filter.results', { count: String(results.length) }) : $t('emoji.no_result', { query: query.trim() });
+  });
+
   function open() {
       query = "";
       isOpen = true;
@@ -79,7 +85,7 @@
         {#each emojis as emoji (emoji)}
             <button
                 type="button"
-                class="flex aspect-square items-center justify-center rounded-control text-2xl transition-colors hover:bg-muted focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring {value === emoji ? 'bg-primary-soft' : ''}"
+                class="flex aspect-square items-center justify-center rounded-control text-2xl transition-colors hover:bg-muted focus-ring-inset {value === emoji ? 'bg-primary-soft' : ''}"
                 aria-pressed={value === emoji}
                 onclick={() => pick(emoji)}
             >
@@ -91,11 +97,11 @@
 
 <button
     type="button"
-    class={cn("h-11 w-14 shrink-0 rounded-control border border-input bg-card text-xl ring-offset-background transition-colors hover:bg-muted focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 disabled:cursor-not-allowed disabled:opacity-50", className)}
+    class={cn("h-11 w-14 shrink-0 rounded-control border border-input bg-card text-xl transition-colors hover:bg-muted disabled:cursor-not-allowed disabled:opacity-50", className)}
     onclick={open}
     aria-haspopup="dialog"
     aria-expanded={isOpen}
-    aria-label={label ?? $t('emoji.picker_label')}
+    aria-label={`${label ?? $t('emoji.picker_label')}: ${value}`}
 >
     {value}
 </button>
@@ -118,6 +124,8 @@
             class="pl-9"
         />
     </div>
+
+    <p class="sr-only" role="status">{found}</p>
 
     <!-- Fixed height: the sheet does not jump while the results change. -->
     <div class="-mx-2 h-[min(50dvh,22rem)] overflow-y-auto px-2">

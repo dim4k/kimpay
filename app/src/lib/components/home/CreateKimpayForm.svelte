@@ -3,7 +3,7 @@
     import { Input } from "#lib/components/ui/input/index.js";
     import { Label } from "#lib/components/ui/label/index.js";
     import { Info, Mail, Sparkles } from "@lucide/svelte";
-    import { t, locale } from '#lib/i18n.js';
+    import { t } from '#lib/i18n.js';
     import type { TranslationKey } from '#lib/locales/en.js';
     import { DEFAULT_KIMPAY_EMOJI, GROUP_NAME_MAX_LENGTH, NAME_MAX_LENGTH } from '#lib/constants.js';
     import FieldError from '#lib/components/ui/FieldError.svelte';
@@ -12,7 +12,6 @@
     import { storageService } from '#lib/services/storage.js';
     import { kimpayService } from '#lib/services/kimpay.js';
     import { offlineStore } from '#lib/stores/offline.svelte.js';
-    import { pb } from '#lib/pocketbase.js';
     import { goto } from '$app/navigation';
     import { isValidEmail } from '#lib/utils/index.js';
     import { auth } from '#lib/stores/auth.svelte.js';
@@ -21,6 +20,7 @@
     import { toasts } from '#lib/stores/toasts.svelte.js';
     import { haptic } from '#lib/utils/haptic.js';
     import { getErrorMessage } from '#lib/utils/errors.js';
+    import { sendGroupLink } from './groupLinkMail.js';
 
     let kimpayName = $state("");
     let kimpayIcon = $state(DEFAULT_KIMPAY_EMOJI);
@@ -35,6 +35,7 @@
 
     let nameInput = $state<HTMLInputElement | null>(null);
     let firstNameInput = $state<HTMLInputElement | null>(null);
+    let emailInput = $state<HTMLInputElement | null>(null);
 
     // A name in one tap: each suggestion writes its word and its emoji, the
     // field lights up to show where they went.
@@ -77,7 +78,18 @@
         ].filter(Boolean).join(', ')
     );
 
-    async function create() {
+    /** Enter: the next field, as the phone's keyboard says; the last one creates. */
+    function onEnter(e: KeyboardEvent, next: HTMLInputElement | null) {
+        if (e.key !== 'Enter' || e.isComposing || !next) return;
+        e.preventDefault();
+        next.focus();
+    }
+
+    async function create(e: SubmitEvent) {
+        e.preventDefault();
+        // Enter in the emoji picker, open over the form.
+        if (isLoading || document.querySelector('dialog:modal')) return;
+
         if (missing) {
             haptic('error');
             (kimpayName.trim() ? firstNameInput : nameInput)?.focus();
@@ -86,6 +98,7 @@
 
         if (creatorEmail && creatorEmail.trim() && !isValidEmail(creatorEmail.trim())) {
             emailError = $t('error.email.invalid.message');
+            emailInput?.focus();
             return;
         }
 
@@ -121,26 +134,10 @@
             // Opened at once; its emoji jumps in the header on arrival.
             await goto(`/k/${kimpayId}`, { state: { justCreated: true } });
 
-            // Fire-and-forget: Send email in background AFTER navigation
-            if (creatorEmail && creatorEmail.trim() && !offlineStore.isOffline) {
-                const kimpayUrl = `${window.location.origin}/k/${kimpayId}`;
-                const emailData = {
-                    email: creatorEmail,
-                    url: kimpayUrl,
-                    locale: $locale,
-                    creator: creatorName
-                };
-
-                // Don't await - fire and forget. The recipient logs in via the
-                // magic link in the email; account/participant linking happens
-                // then (the share endpoint only sends the email).
-                pb.send("/api/kimpay/share", {
-                    method: "POST",
-                    body: emailData
-                }).catch(err => {
-                    console.error("Background email error:", err);
-                });
-            }
+            // In the background, once in the group: a toast there says
+            // whether the e-mail left.
+            const email = creatorEmail.trim();
+            if (email) sendGroupLink({ kimpayId, email, creator: creatorName });
 
         } catch (e: unknown) {
             console.error("Kimpay Creation Error:", e);
@@ -153,7 +150,7 @@
     }
 </script>
 
-<div class="space-y-4">
+<form onsubmit={create} novalidate class="space-y-4">
     <div class="space-y-2">
         <Label for="groupName">{$t('home.create.name_label')}</Label>
         <div class="flex gap-2">
@@ -164,6 +161,9 @@
                 bind:value={kimpayName}
                 maxlength={GROUP_NAME_MAX_LENGTH}
                 placeholder={$t('home.create.name_placeholder')}
+                autocomplete="off"
+                enterkeyhint="next"
+                onkeydown={(e) => onEnter(e, firstNameInput)}
                 class={filledFlash ? 'animate-field-filled' : ''}
             />
         </div>
@@ -173,7 +173,7 @@
                 <Sparkles class="h-3 w-3" />
                 {$t('home.create.suggest_label')}
             </p>
-            <div class="grid grid-cols-3 gap-1.5" role="group" aria-label={$t('home.create.suggestions')}>
+            <div class="grid grid-cols-2 gap-1.5 min-[28rem]:grid-cols-3" role="group" aria-label={$t('home.create.suggestions')}>
                 {#each ideas as idea (idea.key)}
                     {@const name = $t(idea.key)}
                     {@const chosen = kimpayName === name && kimpayIcon === idea.emoji}
@@ -181,7 +181,7 @@
                         type="button"
                         onclick={() => suggest(idea.emoji, name)}
                         aria-pressed={chosen}
-                        class="flex h-9 min-w-0 items-center justify-center gap-1.5 rounded-control border px-1.5 text-sm font-semibold transition-colors duration-150 focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring {chosen ? 'border-primary bg-primary-soft text-primary-soft-foreground' : 'border-dashed border-input hover:bg-muted'}"
+                        class="flex h-9 min-w-0 items-center justify-center gap-1.5 rounded-control border px-1.5 text-sm font-semibold transition-colors duration-150 {chosen ? 'border-primary bg-primary-soft text-primary-soft-foreground' : 'border-dashed border-input hover:bg-muted'}"
                     >
                         <span aria-hidden="true">{idea.emoji}</span>
                         <span class="truncate">{name}</span>
@@ -193,7 +193,16 @@
 
     <div class="space-y-2">
         <Label for="myName">{$t('home.create.first_name_label')}</Label>
-        <Input id="myName" bind:ref={firstNameInput} bind:value={creatorName} maxlength={NAME_MAX_LENGTH} placeholder={$t('home.create.my_name_placeholder')} />
+        <Input
+            id="myName"
+            bind:ref={firstNameInput}
+            bind:value={creatorName}
+            maxlength={NAME_MAX_LENGTH}
+            placeholder={$t('home.create.my_name_placeholder')}
+            autocomplete="given-name"
+            enterkeyhint={auth.user ? 'done' : 'next'}
+            onkeydown={(e) => onEnter(e, emailInput)}
+        />
     </div>
 
     {#if !auth.user}
@@ -208,7 +217,10 @@
                 <Input
                     id="creatorEmail"
                     type="email"
+                    bind:ref={emailInput}
                     bind:value={creatorEmail}
+                    autocomplete="email"
+                    enterkeyhint="done"
                     oninput={() => emailError = ""}
                     aria-invalid={!!emailError}
                     aria-describedby={emailError ? 'creatorEmail-error' : 'creatorEmail-hint'}
@@ -232,13 +244,13 @@
     {/if}
 
     <div class="space-y-1.5">
-        <Button onclick={create} class="w-full" size="lg" loading={isLoading} aria-describedby={missing ? 'create-missing' : undefined}>
+        <Button type="submit" class="w-full" size="lg" loading={isLoading} aria-describedby={missing ? 'create-missing' : undefined}>
             {isLoading ? $t('home.create.loading') : $t('home.create.button')}
         </Button>
         <p id="create-missing" class="min-h-5 text-center text-sm text-muted-foreground" aria-live="polite">
-            {#if auth.expired}{$t('session.expired.create_blocked')}{:else if missing}{$t('expense.form.missing', { fields: missing })}{/if}
+            {#if auth.expired}{$t('session.expired.create_blocked')}{:else if missing}{$t('expense.form.missing', { fields: missing })}{:else if offlineStore.isOffline}{$t('home.create.offline_hint')}{/if}
         </p>
     </div>
-</div>
+</form>
 
 <EmailHelpModal isOpen={isEmailHelpOpen} onClose={() => isEmailHelpOpen = false} />

@@ -12,6 +12,9 @@ export type ActivityAction =
     | 'expense_repeated'
     | 'reimbursement_created'
     | 'reimbursement_deleted'
+    /** Deleted, then restored from the history */
+    | 'expense_restored'
+    | 'reimbursement_restored'
     | 'participant_added'
     | 'participant_renamed'
     | 'participant_deleted'
@@ -72,6 +75,8 @@ export interface Activity {
         before?: ExpenseSnapshot;
         after?: ExpenseSnapshot;
     };
+    /** A deleted expense the server can bring back (missing: an older server) */
+    restorable?: boolean;
     /** PocketBase datetime ("2026-10-12 08:30:00.000Z") */
     created: string;
 }
@@ -79,6 +84,24 @@ export interface Activity {
 /** The latest lines of a group's history, newest first. Online only. */
 export function listActivity(kimpayId: string): Promise<Activity[]> {
     return pb.send<Activity[]>(`/api/kimpay/${kimpayId}/activity`, { method: 'GET', requestKey: null });
+}
+
+/**
+ * Brings back the expense (or reimbursement) a line says deleted, as it was,
+ * its photos aside. Online only. Rejects with a 409 when somebody did it
+ * already, or when a member it needs left the group (see restoreRefusal).
+ */
+export async function restoreExpense(kimpayId: string, activityId: string): Promise<void> {
+    await pb.send(`/api/kimpay/${kimpayId}/activity/${activityId}/restore`, { method: 'POST', requestKey: null });
+}
+
+/** Why a deleted expense was not restored: done already, or the members missing (null: another failure). */
+export function restoreRefusal(e: unknown): { reason: 'already_restored' } | { reason: 'member_missing'; names: string[] } | null {
+    const { status, response } = (e ?? {}) as { status?: number; response?: { reason?: string; names?: string[] } };
+    if (status !== 409) return null;
+    if (response?.reason === 'already_restored') return { reason: 'already_restored' };
+    if (response?.reason === 'member_missing') return { reason: 'member_missing', names: response.names ?? [] };
+    return null;
 }
 
 export function activityTime(activity: Pick<Activity, 'created'>): number {
@@ -91,6 +114,8 @@ const CHANGES: readonly ActivityAction[] = [
     'expense_updated',
     'expense_deleted',
     'reimbursement_deleted',
+    'expense_restored',
+    'reimbursement_restored',
     'participant_renamed',
     'participant_deleted',
     'participants_merged',

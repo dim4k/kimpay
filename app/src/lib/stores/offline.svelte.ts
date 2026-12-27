@@ -4,8 +4,10 @@ import { storageService, type PendingAction } from "#lib/services/storage.js";
 import { objectToFormData } from "#lib/utils/formData.js";
 import { isNetworkError } from "#lib/utils/errors.js";
 import { isKimpayId } from "#lib/utils/id.js";
-import { t } from "#lib/i18n.js";
+import { locale, t } from "#lib/i18n.js";
+import { formatAmount } from "#lib/services/currency.js";
 import { toasts } from "#lib/stores/toasts.svelte.js";
+import { dependsOn, describeAction, holdsData, relatedActions, targetOf } from "#lib/stores/queue.js";
 
 /** Returned by `write` when the change was queued instead of sent. */
 export const QUEUED = Symbol("queued");
@@ -16,14 +18,21 @@ export interface QueuedWrite {
     payload: Record<string, unknown>;
     kimpayId: string;
     id?: string;
+    /** Carries photos: as long as the upload needs, then */
+    upload?: boolean;
 }
 
-// A replay failing on a server error is retried later, this many times at most.
-const MAX_ATTEMPTS = 5;
-const RETRY_DELAY = 30_000;
+// A replay failing on a server error is never given up: retried after 30 s,
+// 2 min, then every 10 min (and whenever the app is opened again).
+const RETRY_DELAYS = [30_000, 120_000, 600_000];
+// From this many failures on, an action no longer holds up those that do not
+// need it: one the server keeps failing on would block everything else.
+const STUCK_ATTEMPTS = 5;
 // A write still unanswered after this long (weak signal) is treated as sent
 // without network: queued, or kept queued.
 const WRITE_TIMEOUT = 15_000;
+// The same for a queued write with photos, longer to send.
+const UPLOAD_TIMEOUT = 120_000;
 // Cross-tab lock: a single tab (or PWA window) replays the shared queue at a time.
 const QUEUE_LOCK = "kimpay-offline-queue";
 
@@ -42,10 +51,10 @@ const offlineError = () => Object.assign(new Error("Offline"), { status: 0 });
  * not cancelled and may still go through: replaying it is safe (see
  * `alreadyApplied`).
  */
-function withTimeout<T>(request: Promise<T>): Promise<T> {
+function withTimeout<T>(request: Promise<T>, delay = WRITE_TIMEOUT): Promise<T> {
     let timer: ReturnType<typeof setTimeout> | undefined;
     const timeout = new Promise<never>((_, reject) => {
-        timer = setTimeout(() => reject(offlineError()), WRITE_TIMEOUT);
+        timer = setTimeout(() => reject(offlineError()), delay);
     });
     return Promise.race([request, timeout]).finally(() => clearTimeout(timer));
 }
@@ -54,14 +63,37 @@ function withTimeout<T>(request: Promise<T>): Promise<T> {
 const isTransient = (status: number | undefined) =>
     status === undefined || status === 0 || status === 408 || status === 429 || status >= 500;
 
-type Outcome = "done" | "rejected" | "wait";
+type Outcome = "done" | "rejected" | "stuck" | "wait";
 
 class OfflineStore {
     isOffline = $state(false);
     isSyncing = $state(false);
+    // What the browser says of the network, read again at each change.
+    private browserOnline = $state(true);
+
+    /**
+     * Offline mode although the network works: Kimpay itself does not answer.
+     * Changes nothing to how the app behaves, only to what it says.
+     */
+    get serverDown() {
+        return this.isOffline && this.browserOnline;
+    }
+
+    /** The queue as last read: what waits to be sent, and what was refused. */
+    private actions = $state.raw<PendingAction[]>([]);
+    /** Waiting to be sent, in order. */
+    pending = $derived(this.actions.filter((a) => !a.refusedAt));
+    /** Refused by the server: kept until retried or dropped by the user. */
+    refused = $derived(this.actions.filter((a) => a.refusedAt));
 
     private healthCheckInterval: ReturnType<typeof setInterval> | null = null;
     private retryTimer: ReturnType<typeof setTimeout> | null = null;
+    private retryTimerAt = 0;
+    // The app was just opened, or came back on screen: no need to wait for
+    // the time of the next try.
+    private retryNow = true;
+    // Stuck actions the last replay stepped over (see STUCK_ATTEMPTS).
+    private stuck: PendingAction[] = [];
     private syncRun: Promise<boolean> | null = null;
     // The queue was found empty by the last replay, and nothing was queued
     // here since: writes are then sent at once, without first reading the
@@ -75,6 +107,12 @@ class OfflineStore {
             this.setOffline(!navigator.onLine);
             window.addEventListener("online", () => this.setOffline(false));
             window.addEventListener("offline", () => this.setOffline(true));
+            void this.loadQueue();
+            document.addEventListener("visibilitychange", () => {
+                if (document.visibilityState !== "visible" || this.pending.length === 0) return;
+                this.retryNow = true;
+                this.processPendingQueue();
+            });
 
             // Global Network Error Interceptor
             const originalSend = pb.send;
@@ -104,6 +142,7 @@ class OfflineStore {
     }
 
     setOffline(status: boolean) {
+        if (typeof navigator !== "undefined") this.browserOnline = navigator.onLine;
         if (this.isOffline === status) return;
         this.isOffline = status;
 
@@ -156,21 +195,25 @@ class OfflineStore {
      * Perform a write online, or queue it to replay later: when offline, when
      * earlier writes are still queued (they go first, in order), or when the
      * request fails for lack of network or takes too long. Returns the online
-     * result, or QUEUED. Without `queued` (e.g. a write with photos, which are
-     * not stored and may take long to upload), it fails with a network error
-     * instead, and is never timed out.
+     * result, or QUEUED. Without `queued` (e.g. photos added to an expense),
+     * it fails with a network error instead, and is never timed out; nor is
+     * one that uploads.
      */
     async write<T>(
         runOnline: () => Promise<T>,
         queued: QueuedWrite | null,
     ): Promise<T | typeof QUEUED> {
-        const ready =
+        let ready =
             !this.isOffline && this.queueEmpty && !this.syncRun
                 ? true
                 : await this.processPendingQueue();
+        // It needs an action still stuck in the queue: after it, then.
+        if (ready && queued && this.stuck.some((a) => dependsOn({ ...queued, id: queued.id ?? "" }, a))) {
+            ready = false;
+        }
         if (ready) {
             try {
-                return await (queued ? withTimeout(runOnline()) : runOnline());
+                return await (queued && !queued.upload ? withTimeout(runOnline()) : runOnline());
             } catch (e) {
                 // The request may have reached the server (only the response
                 // was lost): replaying it is safe, see `alreadyApplied`.
@@ -199,12 +242,58 @@ class OfflineStore {
             timestamp: Date.now(),
             kimpayId,
         });
+        // A replay ending meanwhile may have found the queue empty.
+        this.queueEmpty = false;
+        await this.loadQueue();
+        void this.processPendingQueue();
+    }
+
+    /** Read the queue again (see `pending` and `refused`). */
+    async loadQueue(): Promise<void> {
+        this.actions = await storageService.getPendingActions();
     }
 
     /**
-     * Replay the queued writes, in order. Resolves to true once the queue is
-     * empty, false when it has to wait (offline, or a server error to retry
-     * later). Concurrent calls share the same run.
+     * Send a refused action again, with those tied to it (the member it was
+     * paid by, refused too). Under the same id: never created twice.
+     */
+    async retryRefused(id: string): Promise<void> {
+        // The replay running may have just refused it: it would not try again.
+        await this.syncRun;
+        this.queueEmpty = false;
+        await storageService.requeueActions(relatedActions(this.refused, id).map((a) => a.id));
+        await this.loadQueue();
+    }
+
+    /** An action that was done after all: nothing left to send. */
+    async markDone(id: string): Promise<void> {
+        await storageService.removePendingAction(id);
+        await this.loadQueue();
+    }
+
+    /**
+     * Drop a refused action for good, and the changes queued to what it
+     * creates (all of a group's when it creates the group).
+     */
+    async dropRefused(id: string): Promise<void> {
+        const action = this.actions.find((a) => a.id === id);
+        if (!action) return;
+        const target = targetOf(action);
+        const dropped = this.actions.filter(
+            (a) =>
+                a.id === id ||
+                (action.type === "CREATE_KIMPAY" && a.kimpayId === action.kimpayId) ||
+                (action.type.startsWith("CREATE_") && targetOf(a) === target),
+        );
+        for (const a of dropped) await storageService.removePendingAction(a.id);
+        await this.loadQueue();
+    }
+
+    /**
+     * Replay the queued writes, in order. Resolves to true once nothing is
+     * left to wait for (refused and stuck actions apart), false when it has to
+     * wait (offline, or a server error to retry later). Concurrent calls share
+     * the same run.
      */
     processPendingQueue(): Promise<boolean> {
         if (this.isOffline) return Promise.resolve(false);
@@ -229,40 +318,73 @@ class OfflineStore {
         // Each action is handled once per run, even if its removal failed.
         // eslint-disable-next-line svelte/prefer-svelte-reactivity -- local bookkeeping
         const handled = new Set<string>();
-        let empty = false;
+        const stuck: PendingAction[] = [];
+        let done = false;
+        const retryNow = this.retryNow;
+        this.retryNow = false;
+        this.clearRetry();
 
         try {
-            // The head is read again each time: other tabs may queue meanwhile.
+            // The queue is read again each time: other tabs may queue meanwhile.
             while (!this.isOffline) {
-                const [action] = await storageService.getPendingActions();
+                await this.loadQueue();
+                const action = this.pending.find((a) => !stuck.some((s) => s.id === a.id));
                 if (!action) {
-                    empty = true;
+                    done = true;
                     break;
                 }
                 if (handled.has(action.id)) break;
-                if (action.retryAt && action.retryAt > Date.now()) {
-                    this.scheduleRetry(action.retryAt - Date.now());
-                    break;
+                if (stuck.some((s) => dependsOn(action, s))) {
+                    stuck.push(action);
+                    continue;
+                }
+                if (!retryNow && action.retryAt && action.retryAt > Date.now()) {
+                    this.scheduleRetry(action.retryAt);
+                    if ((action.attempts ?? 0) < STUCK_ATTEMPTS) break;
+                    stuck.push(action);
+                    continue;
                 }
                 handled.add(action.id);
 
                 const outcome = await this.replay(action, idMapping);
                 if (outcome === "wait") break;
-                if (outcome === "rejected") rejected.push(action);
+                if (outcome === "stuck") {
+                    stuck.push(action);
+                    continue;
+                }
+                if (outcome === "rejected") {
+                    rejected.push(action);
+                    if (holdsData(action)) {
+                        await storageService.updatePendingAction(action.id, { refusedAt: Date.now() });
+                        continue;
+                    }
+                }
                 await storageService.removePendingAction(action.id);
             }
         } finally {
             this.isSyncing = false;
-            if (rejected.length > 0) {
-                toasts.error(
-                    get(t)("toast.offline_rejected", { count: String(rejected.length) }),
-                    8000,
-                );
-            }
+            if (handled.size > 0) await this.loadQueue();
+            if (rejected.length > 0) toasts.error(this.rejectedMessage(rejected), 8000);
             if (handled.size > 0) this.notifySynced(rejected);
         }
-        this.queueEmpty = empty;
-        return empty;
+        this.stuck = stuck;
+        this.queueEmpty = done && stuck.length === 0;
+        return done;
+    }
+
+    /** "Not saved: Groceries, €42.00", or how many when there are several. */
+    private rejectedMessage(rejected: PendingAction[]): string {
+        const translate = get(t);
+        const [only] = rejected;
+        const { status, name, reimbursement, amount, currency } = describeAction(only!);
+        const what = reimbursement ? translate("balance.reimbursement") : name;
+        if (rejected.length > 1 || !holdsData(only!) || !what) {
+            return translate("toast.offline_rejected", { count: String(rejected.length) });
+        }
+        return translate("refused.toast", {
+            status: translate(status),
+            what: amount === null ? what : `${what}, ${formatAmount(amount, currency, get(locale))}`,
+        });
     }
 
     private async replay(
@@ -270,7 +392,8 @@ class OfflineStore {
         idMapping: Record<string, string>,
     ): Promise<Outcome> {
         try {
-            await withTimeout(this.send(action, idMapping));
+            const uploads = Array.isArray(action.payload.photos) && action.payload.photos.length > 0;
+            await withTimeout(this.send(action, idMapping), uploads ? UPLOAD_TIMEOUT : WRITE_TIMEOUT);
             return "done";
         } catch (e) {
             // Offline again (or no answer): keep this and the following
@@ -281,23 +404,22 @@ class OfflineStore {
             }
 
             const status = (e as { status?: number }).status;
-            if (await this.alreadyApplied(action, status)) return "done";
+            const applied = await this.alreadyApplied(action, status);
+            if (applied) return "done";
             if (this.isOffline) return "wait";
 
-            const attempts = (action.attempts ?? 0) + 1;
-            if (isTransient(status) && attempts < MAX_ATTEMPTS) {
+            if (isTransient(status) || applied === null) {
                 // Blocks the queue (order matters) until the retry.
                 console.warn("Offline action failed, retrying later", action.id, e);
-                await storageService.updatePendingAction(action.id, {
-                    attempts,
-                    retryAt: Date.now() + RETRY_DELAY,
-                });
-                this.scheduleRetry(RETRY_DELAY);
-                return "wait";
+                const attempts = (action.attempts ?? 0) + 1;
+                const retryAt = Date.now() + RETRY_DELAYS[Math.min(attempts, RETRY_DELAYS.length) - 1]!;
+                await storageService.updatePendingAction(action.id, { attempts, retryAt });
+                this.scheduleRetry(retryAt);
+                return attempts < STUCK_ATTEMPTS ? "wait" : "stuck";
             }
-            // Rejected for good (deleted meanwhile, invalid...): retrying
-            // would fail forever and block the queue.
-            console.error("Dropping rejected offline action", action, e);
+            // Refused for good (deleted meanwhile, invalid...): retrying by
+            // itself would fail forever. The user decides (see `refused`).
+            console.error("Offline action refused", action, e);
             return "rejected";
         }
     }
@@ -333,7 +455,13 @@ class OfflineStore {
                 formData.append("id", action.id);
             }
             objectToFormData(payload, formData);
-            const record = await pb.collection("expenses").create(formData, options);
+            const create = () => pb.collection("expenses").create(formData, options);
+            const record = await create().catch((e) => {
+                // Whoever added it left the group since: no reason to refuse it.
+                if (!(e as { response?: { data?: Record<string, unknown> } }).response?.data?.created_by) throw e;
+                formData.delete("created_by");
+                return create();
+            });
             idMapping[action.id] = record.id;
         } else if (action.type === "DELETE_EXPENSE") {
             await pb.collection("expenses").delete(targetId, options);
@@ -383,9 +511,10 @@ class OfflineStore {
 
     /**
      * Whether a replay failed because the write was already applied: its
-     * first try reached the server, only the response was lost.
+     * first try reached the server, only the response was lost. null when the
+     * server cannot tell now.
      */
-    private async alreadyApplied(action: PendingAction, status: number | undefined) {
+    private async alreadyApplied(action: PendingAction, status: number | undefined): Promise<boolean | null> {
         if (action.type.startsWith("DELETE_")) return status === 404;
 
         const collection = CREATED_IN[action.type];
@@ -394,17 +523,25 @@ class OfflineStore {
         try {
             await pb.collection(collection).getOne(action.id, { fields: "id", requestKey: null });
             return true;
-        } catch {
-            return false;
+        } catch (e) {
+            return isTransient((e as { status?: number }).status) ? null : false;
         }
     }
 
-    private scheduleRetry(delay: number) {
-        if (this.retryTimer) clearTimeout(this.retryTimer);
+    /** Replay the queue at this time, unless it already will before. */
+    private scheduleRetry(at: number) {
+        if (this.retryTimer && this.retryTimerAt <= at) return;
+        this.clearRetry();
+        this.retryTimerAt = at;
         this.retryTimer = setTimeout(() => {
             this.retryTimer = null;
             this.processPendingQueue();
-        }, delay);
+        }, at - Date.now());
+    }
+
+    private clearRetry() {
+        if (this.retryTimer) clearTimeout(this.retryTimer);
+        this.retryTimer = null;
     }
 }
 

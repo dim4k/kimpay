@@ -41,6 +41,14 @@
         else confirmUnsaved({ save, discard: onClose });
     }
 
+    /** Enter: from one link to the next, then saves. */
+    function onEnter(e: KeyboardEvent, id: 'paypal' | 'revolut') {
+        if (e.key !== 'Enter' || e.isComposing) return;
+        e.preventDefault();
+        if (id === 'paypal') document.getElementById('revolut')?.focus();
+        else if (!isSaving) save();
+    }
+
     async function save() {
         const paypal = normalizeHandle(inputs.paypal);
         const revolut = normalizeHandle(inputs.revolut);
@@ -74,7 +82,10 @@
                 {id}
                 bind:value={inputs[id]}
                 oninput={() => errors[id] = ''}
+                onkeydown={(e) => onEnter(e, id)}
+                enterkeyhint={id === 'paypal' ? 'next' : 'done'}
                 aria-invalid={!!errors[id]}
+                aria-describedby={errors[id] ? `${id}-error` : undefined}
                 autocomplete="off"
                 autocapitalize="off"
                 spellcheck="false"
@@ -82,7 +93,7 @@
                 class="h-full min-w-0 flex-1 bg-transparent pr-3 text-base outline-hidden"
             />
         </div>
-        <FieldError message={errors[id]} />
+        <FieldError id="{id}-error" message={errors[id]} />
     </div>
 {/snippet}
 

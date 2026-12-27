@@ -1,10 +1,11 @@
 <script lang="ts">
   import { untrack, type Snippet } from 'svelte';
-  import { fade, fly, scale } from 'svelte/transition';
+  import { fade, fly, scale } from '#lib/transitions.js';
   import { ChevronDown } from '@lucide/svelte';
   import { cn } from "#lib/utils/index.js";
   import { t } from '#lib/i18n.js';
   import { layout } from '#lib/stores/layout.svelte.js';
+  import { focusPath, rememberPath, returnFocus } from './focusReturn.js';
 
   interface Props {
     isOpen: boolean;
@@ -37,39 +38,68 @@
 
   let { isOpen = false, onClose, variant = 'dialog', panel = false, anchor, align = 'start', label, class: className, backdropClass, header, footer, children }: Props = $props();
 
+  // The element shown, one of the three ways below, and its focusable part.
   let dialog = $state<HTMLDialogElement>();
+  let dialogPanel = $state<HTMLElement>();
+  let panelEl = $state<HTMLElement>();
+  let menuEl = $state<HTMLElement>();
   let isSheet = $derived(variant === 'sheet');
   let isPanel = $derived(isSheet && panel && layout.wide);
   let isMenu = $derived(isSheet && !!anchor && !panel && layout.wide);
 
-  // Native modal dialog: top layer, focus trap, inert background, focus
-  // restored on close, Escape handled by the browser (`cancel` event).
+  // Where the focus goes back once closed: read before the content exists (a
+  // field in it may take the focus), and not again while it is still closing.
+  let backTo: HTMLElement[] = [];
+
+  $effect.pre(() => {
+    if (isOpen && !untrack(() => dialog ?? panelEl ?? menuEl)) backTo = focusPath();
+  });
+
+  /** Open, until the function returned is called (once out of the page). */
+  function holdFocus(node: HTMLElement) {
+    const path = backTo;
+    rememberPath(node, path);
+    return () => returnFocus(node, path);
+  }
+
+  // Native modal dialog: top layer, focus trap, inert background, Escape
+  // handled by the browser (`cancel` event). `dialog` is unset after the
+  // closing animation: the page is only then able to take the focus back.
   $effect(() => {
-    if (isOpen && dialog && !dialog.open) dialog.showModal();
+    const node = dialog;
+    const inside = dialogPanel;
+    if (!node || !inside) return;
+    if (!node.open) node.showModal();
+    const release = holdFocus(inside);
+    return () => {
+      if (node.open && node.isConnected) node.close();
+      release();
+    };
+  });
+
+  // On top, until it starts to close: the toasts show in it (see Toast).
+  $effect(() => {
+    if (dialog && isOpen) return layout.dialogOpened(dialog);
   });
 
   // A panel is not modal: it takes the focus when it opens, gives it back
   // when it closes (unless the focus went elsewhere, e.g. another expense of
   // the list clicked), and closes with Escape unless a dialog is over it.
-  let panelEl = $state<HTMLElement>();
-
   $effect(() => {
     const node = panelEl;
     if (!node) return;
-    const opener = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+    const release = holdFocus(node);
     node.focus({ preventScroll: true });
     untrack(() => layout.panels++);
     return () => {
       untrack(() => layout.panels--);
-      const focus = document.activeElement;
-      if (opener?.isConnected && (!focus || focus === document.body || node.contains(focus))) opener.focus({ preventScroll: true });
+      release();
     };
   });
 
   // A menu: under its button (kept there when the window is resized), closed
   // by a click elsewhere, except on its button (which toggles it) or in a
   // dialog opened from it. The focus comes and goes as for a panel.
-  let menuEl = $state<HTMLElement>();
   let menuAt = $state<{ top: number; left?: number; right?: number }>({ top: 0 });
 
   $effect(() => {
@@ -83,7 +113,7 @@
         : { top: box.bottom + 8, left: box.left };
     };
     place();
-    const opener = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+    const release = holdFocus(node);
     node.focus({ preventScroll: true });
     const onPointerDown = (e: PointerEvent) => {
       const target = e.target as Element;
@@ -95,8 +125,7 @@
     return () => {
       document.removeEventListener('pointerdown', onPointerDown, true);
       window.removeEventListener('resize', place);
-      const focus = document.activeElement;
-      if (opener?.isConnected && (!focus || focus === document.body || node.contains(focus))) opener.focus({ preventScroll: true });
+      release();
     };
   });
 
@@ -137,7 +166,8 @@
   }
 
   // With a header or a footer, only the content in between scrolls: what is
-  // left below it fades out and the footer casts a shadow over it.
+  // left below it fades out and the footer casts a shadow over it. On a phone
+  // lying down (`short`) there is no room for that: all of it scrolls.
   let framed = $derived(!!header || !!footer);
   let body = $state<HTMLElement>();
   let content = $state<HTMLElement>();
@@ -165,13 +195,13 @@
 {#snippet inner()}
     {#if framed}
         {#if header}
-            <header class="shrink-0 px-6 pt-6 pb-2">
+            <header class="shrink-0 px-6 pt-6 pb-2 short:pt-4 short:pb-1">
                 {@render header()}
             </header>
         {/if}
-        <div class="relative flex min-h-0 flex-1 flex-col">
-            <div bind:this={body} class="min-h-0 flex-1 overflow-y-auto overscroll-contain" onscroll={measure}>
-                <div bind:this={content} class="space-y-6 px-6 pt-2 pb-6">
+        <div class="relative flex min-h-0 flex-1 flex-col short:block">
+            <div bind:this={body} class="min-h-0 flex-1 overflow-y-auto overscroll-contain short:overflow-visible" onscroll={measure}>
+                <div bind:this={content} class="space-y-6 px-6 pt-2 pb-6 short:space-y-4 short:pt-1 short:pb-4">
                     {@render children?.()}
                 </div>
             </div>
@@ -183,7 +213,7 @@
             </div>
         </div>
         {#if footer}
-            <div class="shrink-0 border-t bg-card px-6 pt-3 pb-[calc(0.75rem+env(safe-area-inset-bottom))] transition-shadow duration-200 sm:pb-3 {moreBelow ? 'shadow-[0_-10px_18px_-12px_rgb(0_0_0/0.35)]' : ''}">
+            <div data-modal-footer class="shrink-0 border-t bg-card px-6 pt-3 pb-[calc(0.75rem+env(safe-area-inset-bottom))] transition-shadow duration-200 sm:pb-3 {moreBelow ? 'shadow-[0_-10px_18px_-12px_rgb(0_0_0/0.35)]' : ''}">
                 {@render footer()}
             </div>
         {/if}
@@ -196,15 +226,16 @@
 
 {#if isOpen && isPanel}
     <!-- Over the page while it has no room for it (md), beside it from lg. -->
-    <div class="fixed inset-x-0 bottom-0 top-14 z-30 bg-black/30 lg:hidden" onclick={() => onClose?.()} transition:fade={{ duration: 150 }} aria-hidden="true"></div>
+    <div class="fixed inset-x-0 bottom-0 top-14 z-panel bg-black/30 lg:hidden" onclick={() => onClose?.()} transition:fade={{ duration: 150 }} aria-hidden="true"></div>
     <div
         bind:this={panelEl}
+        data-modal-panel
         role="dialog"
         aria-label={label}
         tabindex="-1"
         class={cn(
-            "fixed bottom-0 right-0 top-14 z-30 w-(--panel-width) max-w-full border-l bg-card text-card-foreground shadow-xl outline-hidden lg:shadow-none",
-            framed ? "flex flex-col" : "space-y-6 overflow-y-auto overscroll-contain p-6",
+            "fixed bottom-0 right-0 top-14 z-panel w-(--panel-width) max-w-full border-l bg-card text-card-foreground shadow-xl outline-hidden lg:shadow-none",
+            framed ? "flex flex-col short:block short:overflow-y-auto" : "space-y-6 overflow-y-auto overscroll-contain p-6",
             className
         )}
         in:fly={{ x: 48, duration: 200 }}
@@ -214,13 +245,14 @@
 {:else if isOpen && isMenu}
     <div
         bind:this={menuEl}
+        data-modal-panel
         role="dialog"
         aria-label={label}
         tabindex="-1"
         class={cn(
-            "fixed z-50 max-h-[calc(100dvh-5rem)] w-96 max-w-[calc(100vw-2rem)] rounded-card border bg-card text-card-foreground shadow-2xl outline-hidden",
+            "fixed z-popover max-h-[calc(100dvh-5rem)] w-96 max-w-[calc(100vw-2rem)] rounded-card border bg-card text-card-foreground shadow-2xl outline-hidden",
             align === 'end' ? 'origin-top-right' : 'origin-top-left',
-            framed ? "flex flex-col overflow-hidden" : "space-y-6 overflow-y-auto overscroll-contain p-6",
+            framed ? "flex flex-col overflow-hidden short:block short:overflow-y-auto" : "space-y-6 overflow-y-auto overscroll-contain p-6",
             className
         )}
         style:top="{menuAt.top}px"
@@ -238,7 +270,7 @@
         aria-label={label}
         class={cn(
             "fixed inset-0 m-0 flex h-dvh max-h-none w-full max-w-none justify-center bg-black/40 backdrop-blur-xs backdrop:bg-transparent",
-            isSheet ? "items-end p-0 sm:items-center sm:p-4" : "items-center p-4",
+            isSheet ? "items-end p-0 sm:items-center sm:p-4 sm:short:p-2" : "items-center p-4 short:p-2",
             backdropClass
         )}
         transition:fade={{ duration: 150 }}
@@ -251,13 +283,16 @@
         onclick={(e) => { if (e.target === dialog) onClose?.(); }}
     >
         <div
+            bind:this={dialogPanel}
+            data-modal-panel
             class={cn(
                 "relative w-full border bg-card text-card-foreground shadow-2xl outline-hidden",
-                framed ? "flex flex-col overflow-hidden" : "space-y-6 p-6",
+                framed ? "flex flex-col overflow-hidden short:block short:overflow-y-auto" : "space-y-6 overflow-y-auto overscroll-contain p-6 short:space-y-4 short:py-4",
                 !dragFrom && "transition-transform duration-200",
+                // Never higher than the screen: a dialog too long scrolls inside.
                 isSheet
-                    ? cn("max-h-[90dvh] max-w-lg rounded-t-card sm:rounded-card", !framed && "overflow-y-auto pb-[calc(1.5rem+env(safe-area-inset-bottom))] sm:pb-6")
-                    : "max-w-sm rounded-card",
+                    ? cn("max-h-[90dvh] max-w-lg rounded-t-card sm:rounded-card short:max-h-full", !framed && "pb-[calc(1.5rem+env(safe-area-inset-bottom))] sm:pb-6 sm:short:pb-4")
+                    : "max-h-full max-w-sm rounded-card",
                 className
             )}
             style:transform={dragY ? `translateY(${dragY}px)` : undefined}

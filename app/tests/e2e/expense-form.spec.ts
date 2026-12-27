@@ -1,5 +1,50 @@
 import { test, expect } from '@playwright/test';
-import { closeExpenseSheet, createKimpay, dismissInstallPrompt, expenseSheet } from './test-utils';
+import { addsMember, closeExpenseSheet, createKimpay, dismissInstallPrompt, expenseSheet } from './test-utils';
+
+test('opened before the group is loaded, a new expense is for everyone once it is', async ({ page }) => {
+    await createKimpay(page, 'Slow Test', 'Alice');
+    await dismissInstallPrompt(page);
+    await page.getByRole('textbox', { name: 'Add a name' }).fill('Bob');
+    await addsMember(page, page.getByRole('button', { name: 'Add', exact: true }));
+    await expect(page.getByText('Bob').first()).toBeVisible();
+    const group = new URL(page.url()).pathname;
+
+    // Nothing kept on this device but who I am, and a server slow to answer
+    await page.evaluate(async () => {
+        for (const { name } of await indexedDB.databases()) {
+            const db = await new Promise<IDBDatabase>((done) => {
+                const open = indexedDB.open(name!);
+                open.onsuccess = () => done(open.result);
+            });
+            for (const store of db.objectStoreNames) {
+                const tx = db.transaction(store, 'readwrite');
+                const cursor = tx.objectStore(store).openCursor();
+                cursor.onsuccess = () => {
+                    const at = cursor.result;
+                    if (!at) return;
+                    if (at.value?.expand) {
+                        const { expand: _, ...rest } = at.value;
+                        at.update(rest);
+                    }
+                    at.continue();
+                };
+                await new Promise((done) => (tx.oncomplete = done));
+            }
+            db.close();
+        }
+    });
+    await page.route(/\/api\/collections\/kimpays\/records\//, async (route) => {
+        await new Promise((done) => setTimeout(done, 1500));
+        await route.continue();
+    });
+
+    await page.goto(`${group}/add`);
+    await page.getByPlaceholder('What was it for?').fill('Dinner');
+    await page.getByPlaceholder('0.00').fill('30');
+    await expect(expenseSheet(page).getByRole('button', { name: /For whom/ })).toContainText('Everyone');
+    await expenseSheet(page).getByRole('button', { name: /save expense/i }).click();
+    await expect(page.getByRole('button', { name: /^Dinner/ })).toBeVisible();
+});
 
 test.describe('Expense form', () => {
     test.beforeEach(async ({ page }) => {
@@ -97,7 +142,8 @@ test.describe('Expense form', () => {
         await page.getByPlaceholder('0.00').fill('4.5');
         await page.getByRole('button', { name: 'Save and add another' }).click();
 
-        await expect(page.getByText('Expense added!')).toBeVisible();
+        // In the sheet itself: what is behind it is dimmed and out of reach.
+        await expect(expenseSheet(page).getByText('Expense added!')).toBeVisible();
         await expect(page).toHaveURL(/\/add$/);
         await expect(page.getByPlaceholder('0.00')).toHaveValue('');
         await expect(page.getByPlaceholder('What was it for?')).toHaveValue('');
@@ -121,6 +167,26 @@ test.describe('Expense form', () => {
         await dialog.getByRole('button', { name: 'Discard' }).click();
         await expect(expenseSheet(page)).toBeHidden();
         await expect(page).not.toHaveURL(/\/add$/);
+    });
+
+    test('what is typed is taken up again if the app is unloaded', async ({ page }) => {
+        await page.getByPlaceholder('What was it for?').fill('Groceries');
+        await page.getByPlaceholder('0.00').fill('12.5');
+        // Another app comes in front, then the system unloads this one: the
+        // page is gone without the form being closed.
+        await page.evaluate(() => {
+            Object.defineProperty(document, 'visibilityState', { value: 'hidden', configurable: true });
+            document.dispatchEvent(new Event('visibilitychange'));
+        });
+        const address = page.url();
+        const again = await page.context().newPage();
+        await again.goto(address);
+
+        await expect(again.getByText('Draft restored')).toBeVisible();
+        await expect(again.getByPlaceholder('What was it for?')).toHaveValue('Groceries');
+        await expect(again.getByPlaceholder('0.00')).toHaveValue('12.5');
+        await again.getByRole('button', { name: 'Clear' }).click();
+        await expect(again.getByPlaceholder('What was it for?')).toHaveValue('');
     });
 
     test('back with something typed asks first', async ({ page }) => {

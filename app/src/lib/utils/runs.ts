@@ -3,14 +3,16 @@
  * expenses in between share a card, each reimbursement has its own (see
  * ExpenseItem). `key` is the first item's id.
  */
-export function expenseRuns<T extends { id: string; is_reimbursement: boolean }>(
+export function expenseRuns<T extends { id: string; is_reimbursement?: boolean }>(
     items: readonly T[],
 ): { key: string; reimbursement: boolean; items: T[] }[] {
     const runs: { key: string; reimbursement: boolean; items: T[] }[] = [];
     for (const item of items) {
         const last = runs[runs.length - 1];
-        if (last && last.reimbursement === item.is_reimbursement) last.items.push(item);
-        else runs.push({ key: item.id, reimbursement: item.is_reimbursement, items: [item] });
+        // Missing on an expense queued by an earlier version of the app.
+        const reimbursement = !!item.is_reimbursement;
+        if (last && last.reimbursement === reimbursement) last.items.push(item);
+        else runs.push({ key: item.id, reimbursement, items: [item] });
     }
     return runs;
 }

@@ -24,9 +24,21 @@ export function exportFilename(kimpay: Kimpay, format: ExportFormat, date = new 
     return `kimpay_${name}_${toLocalISODate(date)}.${format}`;
 }
 
+/**
+ * A spreadsheet reads a CSV file with the habits of its language: outside
+ * English (fr, de, es, pt), "," is the decimal mark and ";" the separator.
+ */
+function csvFormat(locale: string): { separator: string; decimal: string } {
+    return locale.split('-')[0] === 'en' ? { separator: ',', decimal: '.' } : { separator: ';', decimal: ',' };
+}
+
+/** First character of the file: tells Excel it is UTF-8 (accents). */
+const UTF8_MARK = '\uFEFF';
+
 /** Quote a CSV field when needed (RFC 4180). */
-function csvField(value: string): string {
-    return /[",;\r\n]/.test(value) ? `"${value.replace(/"/g, '""')}"` : value;
+function csvField(value: string, separator: string): string {
+    // ";" too in English: some spreadsheets take it for a separator.
+    return (separator === ';' ? /[";\r\n]/ : /[",;\r\n]/).test(value) ? `"${value.replace(/"/g, '""')}"` : value;
 }
 
 /** Markdown table cells cannot contain pipes or line breaks. */
@@ -34,8 +46,8 @@ function mdCell(value: string): string {
     return value.replace(/\|/g, '-').replace(/\r?\n/g, ' ');
 }
 
-function fixed(amount: number, currency: string): string {
-    return amount.toFixed(currencyDecimals(currency));
+function fixed(amount: number, currency: string, decimal = '.'): string {
+    return amount.toFixed(currencyDecimals(currency)).replace('.', decimal);
 }
 
 function typeKey(e: Expense): TranslationKey {
@@ -44,7 +56,7 @@ function typeKey(e: Expense): TranslationKey {
     return 'export.type.expense';
 }
 
-function rows({ expenses, participants, t, locale }: ExportInput) {
+function rows({ expenses, participants, t, locale }: ExportInput, decimal?: string) {
     const names = new Map(participants.map((p) => [p.id, p.name]));
     const ids = participants.map((p) => p.id);
     const nameOf = (id: string) => names.get(id) || t('common.unknown');
@@ -57,11 +69,11 @@ function rows({ expenses, participants, t, locale }: ExportInput) {
             type: t(typeKey(e)),
             date: parseLocalISODate(e.date).toLocaleDateString(locale),
             description: e.is_reimbursement ? t('balance.reimbursement') : e.description || '',
-            amount: fixed(e.amount, currency),
+            amount: fixed(e.amount, currency, decimal),
             currency,
             payer: e.expand?.payer?.name || nameOf(e.payer),
             involved: (e.involved || []).map((id) =>
-                shares && shares[id] !== undefined ? `${nameOf(id)} (${fixed(shares[id]!, currency)})` : nameOf(id),
+                shares && shares[id] !== undefined ? `${nameOf(id)} (${fixed(shares[id]!, currency, decimal)})` : nameOf(id),
             ),
             notes: e.notes || '',
         };
@@ -69,24 +81,25 @@ function rows({ expenses, participants, t, locale }: ExportInput) {
 }
 
 /** Net balance of each participant and the suggested payments, in the Kimpay currency. */
-function summary({ kimpay, expenses, participants, rates, t }: ExportInput) {
+function summary({ kimpay, expenses, participants, rates, t }: ExportInput, decimal?: string) {
     const currency = kimpay.currency || DEFAULT_CURRENCY;
     const balances = calculateBalances(expenses, participants, currency, rates);
     const nameOf = (id: string) => participants.find((p) => p.id === id)?.name || t('common.unknown');
     return {
         currency,
-        balances: participants.map((p) => ({ name: p.name, amount: fixed(balances[p.id] ?? 0, currency) })),
+        balances: participants.map((p) => ({ name: p.name, amount: fixed(balances[p.id] ?? 0, currency, decimal) })),
         transfers: calculateDebts(expenses, participants, currency, rates).map((tx) => ({
             from: nameOf(tx.from),
             to: nameOf(tx.to),
-            amount: fixed(tx.amount, currency),
+            amount: fixed(tx.amount, currency, decimal),
         })),
     };
 }
 
 export function toCsv(input: ExportInput): string {
-    const { t } = input;
-    const line = (fields: string[]) => fields.map(csvField).join(',');
+    const { t, locale } = input;
+    const { separator, decimal } = csvFormat(locale);
+    const line = (fields: string[]) => fields.map((field) => csvField(field, separator)).join(separator);
     const header = [
         t('export.col.date'),
         t('export.col.desc'),
@@ -97,10 +110,10 @@ export function toCsv(input: ExportInput): string {
         t('export.col.type'),
         t('export.col.note'),
     ];
-    const { currency, balances, transfers } = summary(input);
-    return [
+    const { currency, balances, transfers } = summary(input, decimal);
+    return UTF8_MARK + [
         line(header),
-        ...rows(input).map((r) => line([r.date, r.description, r.amount, r.currency, r.payer, r.involved.join('; '), r.type, r.notes])),
+        ...rows(input, decimal).map((r) => line([r.date, r.description, r.amount, r.currency, r.payer, r.involved.join('; '), r.type, r.notes])),
         '',
         line([t('export.meta.balances'), currency]),
         line([t('export.col.participant'), t('export.col.balance')]),

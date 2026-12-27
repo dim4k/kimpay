@@ -120,7 +120,8 @@
         <button type="button" onclick={() => changeMonth(-1)} class="flex h-11 w-11 items-center justify-center rounded-full transition-colors hover:bg-muted" aria-label={$t('datepicker.previous')}>
             <ChevronLeft class="h-5 w-5" />
         </button>
-        <span class="text-base font-bold capitalize" aria-live="polite">{monthLabel}</span>
+        <!-- "Décembre 2026", "Diciembre de 2026": the first letter only. -->
+        <span class="text-base font-bold first-letter:uppercase" aria-live="polite">{monthLabel}</span>
         <button type="button" onclick={() => changeMonth(1)} disabled={lastMonth} class="flex h-11 w-11 items-center justify-center rounded-full transition-colors hover:bg-muted disabled:pointer-events-none disabled:opacity-30" aria-label={$t('datepicker.next')}>
             <ChevronRight class="h-5 w-5" />
         </button>
@@ -145,7 +146,7 @@
                             ? 'bg-primary font-bold text-primary-foreground'
                             : item.iso === today
                                 ? 'border-2 border-primary font-semibold text-primary'
-                                : item.currentMonth ? 'hover:bg-muted' : 'text-muted-foreground/50 hover:bg-muted'}"
+                                : item.currentMonth ? 'font-medium text-foreground hover:bg-muted' : 'text-muted-foreground hover:bg-muted'}"
                     aria-label={longDate(item.date)}
                     aria-pressed={item.iso === value}
                     aria-current={item.iso === today ? 'date' : undefined}

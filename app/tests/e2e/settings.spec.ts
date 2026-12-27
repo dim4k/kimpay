@@ -1,5 +1,5 @@
 import { test, expect } from '@playwright/test';
-import { createKimpay, dismissInstallPrompt, loginWithNewAccount, openProfile, switchIdentity } from './test-utils';
+import { addsMember, createKimpay, dismissInstallPrompt, loginWithNewAccount, openProfile, switchIdentity } from './test-utils';
 
 const PB_URL = process.env.PUBLIC_POCKETBASE_URL || 'http://localhost:8090';
 
@@ -10,27 +10,32 @@ test.describe('Members & group settings', () => {
     await dismissInstallPrompt(page);
     // Go to the members
     await page.goto(page.url().replace(/\/?$/, '/members'));
-    await expect(page.getByPlaceholder('Add a name')).toBeVisible();
+    await expect(page.getByRole('textbox', { name: 'Add a name' })).toBeVisible();
   });
 
   test('Add Participant', async ({ page }) => {
-     await page.getByPlaceholder('Add a name').fill('Alice');
-     await page.getByRole('button', { name: /add/i }).click(); // The '+' button typically has 'Add' or icon, check label
+     await page.getByRole('textbox', { name: 'Add a name' }).fill('Alice');
+     await addsMember(page, page.getByRole('button', { name: /add/i })); // The '+' button typically has 'Add' or icon, check label
 
      await expect(page.getByText('Alice').first()).toBeVisible();
      // Nobody has paid yet: Alice can be removed, from her sheet.
      await page.locator('[data-is-me="false"]', { hasText: 'Alice' }).click();
-     await page.getByRole('dialog').getByRole('button', { name: 'Rename, merge or delete' }).click();
-     await expect(page.getByRole('dialog').getByRole('button', { name: 'Delete member?' })).toBeVisible();
+     await page.getByRole('dialog').getByRole('button', { name: 'Edit this member' }).click();
+     await page.getByRole('dialog').getByRole('button', { name: 'Delete this member' }).click();
+     // The question says who.
+     const question = page.getByRole('dialog', { name: 'Delete Alice?' });
+     await expect(question.getByText('removed from the group for everyone')).toBeVisible();
+     await question.getByRole('button', { name: 'Delete' }).click();
+     await expect(page.locator('[data-participant-id]', { hasText: 'Alice' })).toHaveCount(0);
   });
 
   test('Renames a member', async ({ page }) => {
-     await page.getByPlaceholder('Add a name').fill('Alcie');
-     await page.getByRole('button', { name: /add/i }).click();
+     await page.getByRole('textbox', { name: 'Add a name' }).fill('Alcie');
+     await addsMember(page, page.getByRole('button', { name: /add/i }));
      await page.locator('[data-participant-id]', { hasText: 'Alcie' }).click();
 
      const sheet = page.getByRole('dialog');
-     await sheet.getByRole('button', { name: 'Rename, merge or delete' }).click();
+     await sheet.getByRole('button', { name: 'Edit this member' }).click();
      await sheet.getByLabel('Name').fill('Alice');
      await sheet.getByRole('button', { name: 'Save' }).click();
      await expect(page.locator('[data-participant-id]', { hasText: 'Alice' })).toBeVisible();
@@ -40,8 +45,8 @@ test.describe('Members & group settings', () => {
   test('Merges a member added twice, balances unchanged', { tag: '@chromium-only' }, async ({ page }) => {
      const base = page.url().replace(/\/members$/, '');
      for (const name of ['Bob', 'Bob M.']) {
-         await page.getByPlaceholder('Add a name').fill(name);
-         await page.getByRole('button', { name: /add/i }).click();
+         await page.getByRole('textbox', { name: 'Add a name' }).fill(name);
+         await addsMember(page, page.getByRole('button', { name: /add/i }));
          await expect(page.locator('[data-participant-id]', { hasText: name })).toBeVisible();
      }
 
@@ -52,10 +57,12 @@ test.describe('Members & group settings', () => {
      await page.getByPlaceholder('0.00').fill('30');
      await page.getByRole('button', { name: /save expense/i }).first().click();
      await expect(page.getByText('Dinner')).toBeVisible();
+     // The sheet closes with a navigation: leaving during it would cancel this one.
+     await expect(page).toHaveURL(base);
 
      await page.goto(`${base}/members`);
      await page.locator('[data-participant-id]', { hasText: 'Bob M.' }).click();
-     await page.getByRole('dialog').getByRole('button', { name: 'Rename, merge or delete' }).click();
+     await page.getByRole('dialog').getByRole('button', { name: 'Edit this member' }).click();
      await page.getByRole('dialog').getByRole('button', { name: 'Bob', exact: true }).click();
      await page.getByRole('dialog').getByRole('button', { name: 'Merge' }).click();
      await expect(page.getByText('Merged into Bob')).toBeVisible();
@@ -73,8 +80,8 @@ test.describe('Members & group settings', () => {
      await page.addInitScript(() => Object.keys(localStorage).filter((k) => k.startsWith('kimpay_rates_')).forEach((k) => localStorage.removeItem(k)));
      await page.reload();
      const base = page.url().replace(/\/members$/, '');
-     await page.getByPlaceholder('Add a name').fill('Bob');
-     await page.getByRole('button', { name: /add/i }).click();
+     await page.getByRole('textbox', { name: 'Add a name' }).fill('Bob');
+     await addsMember(page, page.getByRole('button', { name: /add/i }));
      await expect(page.locator('[data-participant-id]', { hasText: 'Bob' })).toBeVisible();
 
      await page.goto(base);
@@ -106,8 +113,8 @@ test.describe('Members & group settings', () => {
   });
 
   test('Offers an existing member with the same first name', async ({ page }) => {
-     await page.getByPlaceholder('Add a name').fill('Alice');
-     await page.getByRole('button', { name: /add/i }).click();
+     await page.getByRole('textbox', { name: 'Add a name' }).fill('Alice');
+     await addsMember(page, page.getByRole('button', { name: /add/i }));
      await expect(page.locator('[data-participant-id]', { hasText: 'Alice' })).toBeVisible();
 
      await openProfile(page);
@@ -160,8 +167,13 @@ test.describe('Members & group settings', () => {
   test('Verify Offline Buttons (Online Mode)', async ({ page }) => {
     await page.getByRole('navigation').getByRole('link', { name: 'Settings', exact: true }).click();
     // Ensure critical buttons are enabled when online
-    const leaveBtn = page.getByRole('button', { name: /leave kimpay/i });
+    const leaveBtn = page.getByRole('button', { name: /leave this kimpay/i });
     await expect(leaveBtn).toBeEnabled();
+    // The question says what leaving does, and what to keep to come back.
+    await leaveBtn.click();
+    const question = page.getByRole('dialog', { name: 'Leave this Kimpay?' });
+    await expect(question.getByText(/your name stay there for the others.*Keep its link/)).toBeVisible();
+    await question.getByRole('button', { name: 'Cancel' }).click();
 
     const deleteBtn = page.getByRole('button', { name: /delete kimpay/i });
     if (await deleteBtn.isVisible()) {
@@ -180,8 +192,8 @@ test.describe('Members & group settings', () => {
 
   test('Switch Identity', async ({ page }) => {
      // 1. Add Alice
-     await page.getByPlaceholder('Add a name').fill('Alice');
-     await page.getByRole('button', { name: /add/i }).click();
+     await page.getByRole('textbox', { name: 'Add a name' }).fill('Alice');
+     await addsMember(page, page.getByRole('button', { name: /add/i }));
      await expect(page.getByText('Alice').first()).toBeVisible();
 
      // 2. Switch Identity to Alice, from the profile ("That's not me")

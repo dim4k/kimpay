@@ -2,97 +2,114 @@
     import { Button } from "#lib/components/ui/button/index.js";
     import { Input } from "#lib/components/ui/input/index.js";
     import { Label } from "#lib/components/ui/label/index.js";
-    import { QrCode } from "@lucide/svelte";
+    import { CloudOff, QrCode } from "@lucide/svelte";
     import { t } from '#lib/i18n.js';
-    import ScannerModal from "#lib/components/ui/modals/ScannerModal.svelte";
     import { pb } from '#lib/pocketbase.js';
-    import { isKimpayId } from '#lib/utils/id.js';
+    import { offlineStore } from '#lib/stores/offline.svelte.js';
+    import { getErrorMessage } from '#lib/utils/errors.js';
+    import { parseInvite } from '#lib/utils/invite.js';
     import { goto } from '$app/navigation';
     import FieldError from '#lib/components/ui/FieldError.svelte';
 
+    // Kept here while offline: the field comes back as it was left.
     let code = $state("");
     let joinError = $state("");
     let isLoading = $state(false);
-    let isScannerOpen = $state(false);
 
     async function join() {
-        if (!code) return;
+        if (!code.trim() || isLoading) return;
+        const invite = parseInvite(code);
+        if (!invite) {
+            joinError = $t('home.join.error_not_found');
+            return;
+        }
+
         isLoading = true;
         joinError = "";
-        
         try {
             // Validate existence first
-            // Simple cleanup if full url pasted
-            const cleanCode = code.includes('/k/') ? code.split('/k/')[1]?.split('/')[0] : code;
-            if (!cleanCode) throw new Error("Invalid Code");
-            await pb.collection('kimpays').getOne(cleanCode, { requestKey: null });
-            await goto(`/k/${cleanCode}`); 
-        } catch (_e) {
-            joinError = $t('home.join.error_not_found');
+            await pb.collection('kimpays').getOne(invite.id, { requestKey: null });
+            // A member's own link: the group asks "Are you Coralie?" (see its layout).
+            await goto(`/k/${invite.id}${invite.as ? `?as=${invite.as}` : ''}`);
+        } catch (e) {
+            joinError = (e as { status?: number }).status === 404 ? $t('home.join.error_not_found') : getErrorMessage(e, $t);
         } finally {
             isLoading = false;
         }
     }
 
-    function handleScan(decodedText: string) {
-        if (!decodedText) return;
-        
-        let foundId = "";
-        
-        // 1. Try URL Regex
-        // Matches .../k/RECORDID...
-        const urlMatch = decodedText.match(/\/k\/([a-zA-Z0-9]{15})/);
-        if (urlMatch && urlMatch[1]) {
-            foundId = urlMatch[1];
-        } 
-        // 2. Check if raw ID (PocketBase standard: 15 chars alphanumeric)
-        else if (isKimpayId(decodedText)) {
-            foundId = decodedText;
-        }
+    // The QR code reader is heavy and rarely used: loaded when it is opened.
+    let Scanner = $state.raw<typeof import('#lib/components/ui/modals/ScannerModal.svelte').default | null>(null);
+    let isScannerOpen = $state(false);
+    let isScannerLoading = $state(false);
 
-        if (foundId) {
-            code = foundId;
-            isScannerOpen = false;
-            join(); // Auto join
-        } else {
-            joinError = $t('join.invalid_qr');
-            isScannerOpen = false;
+    async function openScanner() {
+        joinError = "";
+        isScannerLoading = true;
+        try {
+            Scanner ??= (await import('#lib/components/ui/modals/ScannerModal.svelte')).default;
+            isScannerOpen = true;
+        } catch (e) {
+            console.error("Failed to load the scanner", e);
+            joinError = getErrorMessage(e, $t);
+        } finally {
+            isScannerLoading = false;
         }
     }
-     
+
+    function handleScan(decodedText: string) {
+        isScannerOpen = false;
+        if (!parseInvite(decodedText)) {
+            joinError = $t('join.invalid_qr');
+            return;
+        }
+        code = decodedText;
+        join(); // Auto join
+    }
 </script>
 
-<div class="space-y-2">
-    <Label for="join-code">{$t('home.join.label')}</Label>
-    <div class="flex gap-2">
-        <Input
-            id="join-code"
-            bind:value={code}
-            placeholder={$t('home.join.placeholder')}
-            class={joinError ? 'border-destructive focus-visible:ring-destructive' : ''}
-            aria-invalid={!!joinError}
-            oninput={() => joinError = ""}
-            onkeydown={(e) => e.key === 'Enter' && join()}
-        />
-        <Button
-            variant="outline"
-            size="icon"
-            class="shrink-0"
-            onclick={() => isScannerOpen = true}
-            aria-label={$t('join.scan_qr')}
-            title={$t('join.scan_qr')}
-        >
-            <QrCode />
+{#if offlineStore.isOffline}
+    <p class="flex items-center gap-3 text-sm text-muted-foreground">
+        <CloudOff class="h-5 w-5 shrink-0" />
+        <span>{$t('home.offline.desc')}</span>
+    </p>
+{:else}
+    <div class="space-y-2">
+        <Label for="join-code">{$t('home.join.label')}</Label>
+        <div class="flex gap-2">
+            <Input
+                id="join-code"
+                bind:value={code}
+                placeholder={$t('home.join.placeholder')}
+                class={joinError ? 'border-destructive focus-visible:ring-destructive' : ''}
+                autocomplete="off"
+                autocapitalize="off"
+                spellcheck="false"
+                enterkeyhint="go"
+                aria-invalid={!!joinError}
+                aria-describedby={joinError ? 'join-code-error' : undefined}
+                oninput={() => joinError = ""}
+                onkeydown={(e) => e.key === 'Enter' && join()}
+            />
+            <Button
+                variant="outline"
+                size="icon"
+                class="shrink-0"
+                onclick={openScanner}
+                loading={isScannerLoading}
+                aria-label={$t('join.scan_qr')}
+                title={$t('join.scan_qr')}
+            >
+                {#if !isScannerLoading}<QrCode />{/if}
+            </Button>
+        </div>
+        <FieldError id="join-code-error" message={joinError} />
+        <Button onclick={join} class="w-full" size="lg" loading={isLoading} disabled={!code.trim()}>
+            {$t('home.join.button')}
         </Button>
     </div>
-    <FieldError message={joinError} />
-    <Button onclick={join} class="w-full" size="lg" loading={isLoading} disabled={!code.trim()}>
-        {$t('home.join.button')}
-    </Button>
-</div>
+{/if}
 
-<ScannerModal
-    isOpen={isScannerOpen}
-    onScan={handleScan}
-    onClose={() => isScannerOpen = false}
-/>
+{#if Scanner && isScannerOpen}
+    <Scanner isOpen={true} onScan={handleScan} onClose={() => isScannerOpen = false} />
+{/if}

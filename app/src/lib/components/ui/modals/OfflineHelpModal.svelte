@@ -1,6 +1,7 @@
 <script lang="ts">
   import { WifiOff, Check, X } from "@lucide/svelte";
   import { t } from '#lib/i18n.js';
+  import { offlineStore } from '#lib/stores/offline.svelte.js';
   import BaseInfoModal from './BaseInfoModal.svelte';
 
   let { isOpen = false, onClose }: { isOpen?: boolean; onClose: () => void } = $props();
@@ -9,17 +10,17 @@
 <BaseInfoModal 
     {isOpen} 
     {onClose}
-    title={$t('offline.modal.title')}
-    description={$t('offline.modal.desc')}
+    title={$t(offlineStore.serverDown ? 'offline.server_title' : 'offline.modal.title')}
+    description={$t(offlineStore.serverDown ? 'offline.server_down' : 'offline.modal.desc')}
     icon={WifiOff}
     tone="muted"
     dismissible
 >
     <!-- Can Do -->
     <div class="space-y-2">
-        <h4 class="flex items-center gap-2 text-sm font-semibold text-success">
+        <h3 class="flex items-center gap-2 text-sm font-semibold text-success">
             {$t('offline.modal.can_do')}
-        </h4>
+        </h3>
         <ul class="space-y-1.5 text-sm text-muted-foreground">
             <li class="flex items-start gap-2">
                 <Check class="mt-0.5 h-4 w-4 text-success" />
@@ -34,9 +35,9 @@
 
     <!-- Cannot Do -->
     <div class="space-y-2">
-        <h4 class="flex items-center gap-2 text-sm font-semibold text-destructive">
+        <h3 class="flex items-center gap-2 text-sm font-semibold text-destructive">
             {$t('offline.modal.cannot_do')}
-        </h4>
+        </h3>
         <ul class="space-y-1.5 text-sm text-muted-foreground">
             <li class="flex items-start gap-2">
                 <X class="mt-0.5 h-4 w-4 text-destructive" />

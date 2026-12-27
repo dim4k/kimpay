@@ -8,18 +8,20 @@
         icon: Component<LucideProps>;
         label: string;
         isActive: boolean;
-        /** A dot on the icon: something to do there */
-        badge?: boolean;
+        /** A dot on the icon, something to do there: what, for screen readers */
+        badge?: string | undefined;
         /** `rail`: stacked in the rail of computers, the tab's key in its tooltip */
         variant?: 'bar' | 'rail';
-        shortcut?: string;
+        shortcut?: string | undefined;
     }
 
-    let { href, icon: Icon, label, isActive, badge = false, variant = 'bar', shortcut }: Props = $props();
+    let { href, icon: Icon, label, isActive, badge, variant = 'bar', shortcut }: Props = $props();
     let isRail = $derived(variant === 'rail');
 </script>
 
-<!-- Tabs replace each other in the history: back leaves the group. -->
+<!-- Tabs replace each other in the history: back leaves the group. In the bar
+     (a container): smaller names on the smallest phones, none when the text is
+     so enlarged that they would run into each other. -->
 <a
     {href}
     data-sveltekit-replacestate
@@ -34,5 +36,6 @@
             <span class="absolute h-2.5 w-2.5 rounded-full bg-primary ring-2 ring-card {isRail ? 'right-3 top-0.5' : '-right-0.5 -top-0.5'}" aria-hidden="true"></span>
         {/if}
     </span>
-    <span class="text-xs font-medium">{label}</span>
+    <span class="text-xs font-medium @max-[22rem]:text-[0.6875rem] @max-[17rem]:sr-only">{label}</span>
+    {#if badge}<span class="sr-only">({badge})</span>{/if}
 </a>

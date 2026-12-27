@@ -7,7 +7,7 @@ async function openMembers(page: Page) {
 }
 
 async function addMember(page: Page, name: string) {
-    await page.getByPlaceholder('Add a name').fill(name);
+    await page.getByRole('textbox', { name: 'Add a name' }).fill(name);
     await page.getByRole('button', { name: 'Add', exact: true }).click();
     await expect(page.getByText(`${name} added`)).toBeVisible();
 }
@@ -41,9 +41,9 @@ test.describe('Members', () => {
 
         // The group link stays in sight at the top; Bob's row has his own.
         await expect(page.getByTestId('group-link')).toBeVisible();
-        await expect(bob.getByRole('button', { name: 'Invite Bob' })).toContainText('Their link');
+        await expect(bob.getByRole('button', { name: 'Their link: invite Bob' })).toContainText('Their link');
 
-        await bob.getByRole('button', { name: 'Invite Bob' }).click();
+        await bob.getByRole('button', { name: 'Their link: invite Bob' }).click();
         const sheet = page.getByRole('dialog', { name: 'Invite Bob' });
         const link = (await sheet.locator('.font-mono').textContent())!;
         expect(link).toMatch(/\/k\/[a-zA-Z0-9]+\?as=[a-z0-9]{15}$/);
@@ -62,6 +62,38 @@ test.describe('Members', () => {
         await expect(bob).toHaveAttribute('data-joined', 'true', { timeout: 10000 });
         await expect(bob.getByText('Joined')).toBeVisible();
         await expect(page.getByText('2 members')).toBeVisible();
+    });
+
+    test('several names are added at once, a name already there is said', async ({ page }) => {
+        const field = page.getByRole('textbox', { name: 'Add a name' });
+        await field.fill('Bob, Carol,Dave');
+        await field.press('Enter');
+        await expect(page.getByText('3 members added')).toBeVisible();
+        for (const name of ['Bob', 'Carol', 'Dave']) await expect(row(page, name)).toBeVisible();
+
+        // Said, not refused: two people may share a name.
+        await field.fill('bob');
+        await expect(page.getByText('Already in the group: Bob')).toBeVisible();
+        await page.getByRole('button', { name: 'Add', exact: true }).click();
+        await expect(page.locator('[data-participant-id]', { hasText: /bob/i })).toHaveCount(2);
+
+        // Too long: kept in the field, never cut.
+        await field.fill('Eve, Maximiliana Wolfeschlegelstein');
+        await field.press('Enter');
+        await expect(page.getByText(/is too long/)).toBeVisible();
+        await expect(field).toHaveValue('Eve, Maximiliana Wolfeschlegelstein');
+    });
+
+    test('a name changed and not saved is asked about before leaving', async ({ page }) => {
+        await addMember(page, 'Bob');
+        await row(page, 'Bob').click();
+        const sheet = page.getByRole('dialog', { name: 'Bob' });
+        await sheet.getByRole('button', { name: 'Edit this member' }).click();
+        await expect(sheet.getByRole('button', { name: 'Back' })).toBeFocused();
+        await sheet.getByLabel('Name').fill('Bobby');
+        await sheet.getByRole('button', { name: 'Back' }).click();
+        await page.getByRole('dialog', { name: 'Save your changes?' }).getByRole('button', { name: 'Save', exact: true }).click();
+        await expect(row(page, 'Bobby')).toBeVisible();
     });
 
     test('someone else than the name suggested picks theirs', async ({ page, browser }) => {

@@ -119,20 +119,38 @@ describe("offlineStore.processPendingQueue", () => {
         expect(queue()).toEqual([]);
     });
 
-    it("gives up after repeated server errors, and tells the user", async () => {
-        setQueue([{ ...action("expense00000001"), attempts: 4 }]);
+    it("never gives up on server errors: tried again later, however many times", async () => {
+        setQueue([{ ...action("expense00000001"), attempts: 40 }]);
         collection.create.mockRejectedValueOnce(httpError(503));
-        const synced = vi.fn();
-        const unsubscribe = offlineStore.onSynced(synced);
 
-        expect(await offlineStore.processPendingQueue()).toBe(true);
+        await offlineStore.processPendingQueue();
+        expect(queue()).toEqual([expect.objectContaining({ id: "expense00000001", attempts: 41 })]);
+        expect(toastError).not.toHaveBeenCalled();
+
+        await vi.advanceTimersByTimeAsync(600_000);
         expect(queue()).toEqual([]);
-        expect(toastError).toHaveBeenCalledTimes(1);
-        expect(synced).toHaveBeenCalledWith([expect.objectContaining({ id: "expense00000001" })]);
-        unsubscribe();
+        expect(collection.create).toHaveBeenCalledTimes(2);
     });
 
-    it("drops a rejected action, reports it, and goes on", async () => {
+    it("steps over an action the server keeps failing on, but not for what needs it", async () => {
+        setQueue([
+            { ...action("participant0001", "CREATE_PARTICIPANT"), attempts: 4 },
+            action("expense00000002", "CREATE_EXPENSE", { payer: "participant0001" }),
+            action("expense00000003", "CREATE_EXPENSE", { payer: "participant0009" }),
+        ]);
+        collection.create.mockRejectedValueOnce(httpError(500));
+
+        expect(await offlineStore.processPendingQueue()).toBe(true);
+        expect(queue().map((a) => a.id)).toEqual(["participant0001", "expense00000002"]);
+
+        // A change to what waits behind it is queued too, after it.
+        const online = vi.fn();
+        const update = { type: "UPDATE_EXPENSE" as const, payload: { id: "expense00000002", amount: 4 }, kimpayId: "kimpay000000001" };
+        expect(await offlineStore.write(online, update)).toBe(QUEUED);
+        expect(online).not.toHaveBeenCalled();
+    });
+
+    it("keeps a rejected action aside, with all it holds, reports it, and goes on", async () => {
         setQueue([action("expense00000001"), action("expense00000002")]);
         collection.create.mockRejectedValueOnce(httpError(400));
         const synced = vi.fn();
@@ -142,7 +160,99 @@ describe("offlineStore.processPendingQueue", () => {
         expect(collection.create).toHaveBeenCalledTimes(2);
         expect(toastError).toHaveBeenCalledTimes(1);
         expect(synced).toHaveBeenCalledWith([expect.objectContaining({ id: "expense00000001" })]);
+        expect(queue()).toEqual([{ ...action("expense00000001"), refusedAt: expect.any(Number) }]);
+        expect(offlineStore.refused.map((a) => a.id)).toEqual(["expense00000001"]);
+        expect(offlineStore.pending).toEqual([]);
         unsubscribe();
+
+        // Not sent again by itself.
+        await offlineStore.processPendingQueue();
+        expect(collection.create).toHaveBeenCalledTimes(2);
+    });
+
+    it("names what was refused", async () => {
+        setQueue([action("expense00000001", "CREATE_EXPENSE", { description: "Groceries", amount: 42, currency: "EUR" })]);
+        collection.create.mockRejectedValueOnce(httpError(400));
+
+        await offlineStore.processPendingQueue();
+        expect(toastError).toHaveBeenCalledWith(expect.stringMatching(/Groceries.*42/), expect.anything());
+    });
+
+    it("drops a refused deletion: nothing typed is lost, what it was about comes back", async () => {
+        setQueue([action("action_1", "DELETE_EXPENSE", { id: "expense00000001" })]);
+        collection.delete.mockRejectedValueOnce(httpError(403));
+
+        await offlineStore.processPendingQueue();
+        expect(queue()).toEqual([]);
+        expect(toastError).toHaveBeenCalledTimes(1);
+    });
+
+    it("sends a refused action again under the same id, with what was refused because of it", async () => {
+        setQueue([
+            { ...action("participant0001", "CREATE_PARTICIPANT"), refusedAt: 1 },
+            { ...action("expense00000002", "CREATE_EXPENSE", { payer: "participant0001" }), refusedAt: 2 },
+            { ...action("expense00000003"), refusedAt: 3 },
+        ]);
+        await offlineStore.loadQueue();
+
+        await offlineStore.retryRefused("expense00000002");
+        expect(offlineStore.pending.map((a) => a.id)).toEqual(["participant0001", "expense00000002"]);
+        expect(await offlineStore.processPendingQueue()).toBe(true);
+
+        expect(collection.create).toHaveBeenCalledTimes(2);
+        expect((collection.create.mock.calls[1]![0] as FormData).get("id")).toBe("expense00000002");
+        expect(queue().map((a) => a.id)).toEqual(["expense00000003"]);
+    });
+
+    it("does not create twice a refused action that had gone through", async () => {
+        setQueue([{ ...action("expense00000001"), refusedAt: 1 }]);
+        await offlineStore.loadQueue();
+        collection.create.mockRejectedValueOnce(httpError(400)); // id already taken
+        collection.getOne.mockResolvedValueOnce({ id: "expense00000001" });
+
+        await offlineStore.retryRefused("expense00000001");
+        await offlineStore.processPendingQueue();
+        expect(queue()).toEqual([]);
+        expect(toastError).not.toHaveBeenCalled();
+    });
+
+    it("drops a refused action only when asked, with the changes made to it", async () => {
+        setQueue([
+            { ...action("expense00000001"), refusedAt: 1 },
+            { ...action("action_1", "UPDATE_EXPENSE", { id: "expense00000001", amount: 5 }), refusedAt: 2 },
+            { ...action("expense00000002"), refusedAt: 3 },
+        ]);
+        await offlineStore.loadQueue();
+
+        await offlineStore.dropRefused("expense00000001");
+        expect(queue().map((a) => a.id)).toEqual(["expense00000002"]);
+    });
+
+    it("waits when the server refuses, then cannot tell whether it was already done", async () => {
+        setQueue([action("expense00000001")]);
+        collection.create.mockRejectedValueOnce(httpError(400));
+        collection.getOne.mockRejectedValueOnce(httpError(503));
+
+        expect(await offlineStore.processPendingQueue()).toBe(false);
+        expect(queue()).toEqual([expect.objectContaining({ attempts: 1 })]);
+        expect(offlineStore.refused).toEqual([]);
+    });
+
+    it("sends an expense whose author left since, without them", async () => {
+        setQueue([action("expense00000001", "CREATE_EXPENSE", { created_by: "participant0001" })]);
+        collection.create.mockRejectedValueOnce({ status: 400, response: { data: { created_by: {} } } });
+
+        expect(await offlineStore.processPendingQueue()).toBe(true);
+        expect((collection.create.mock.calls[1]![0] as FormData).has("created_by")).toBe(false);
+        expect(queue()).toEqual([]);
+    });
+
+    it("sends the photos kept with an expense", async () => {
+        const photo = new File(["x"], "ticket.jpg", { type: "image/jpeg" });
+        setQueue([action("expense00000001", "CREATE_EXPENSE", { photos: [photo] })]);
+
+        await offlineStore.processPendingQueue();
+        expect((collection.create.mock.calls[0]![0] as FormData).getAll("photos")).toHaveLength(1);
     });
 
     it("keeps an action that gets no answer, and switches to offline mode", async () => {
@@ -190,6 +300,18 @@ describe("offlineStore.processPendingQueue", () => {
         expect(await offlineStore.processPendingQueue()).toBe(true);
         expect(pb.send).toHaveBeenCalledWith("/api/kimpay/create", expect.objectContaining({ method: "POST" }));
         expect(collection.create).not.toHaveBeenCalled();
+    });
+});
+
+describe("offlineStore.serverDown", () => {
+    it("tells Kimpay being down from the network being off", () => {
+        offlineStore.setOffline(true);
+        expect(offlineStore.serverDown).toBe(true);
+        vi.stubGlobal("navigator", { onLine: false });
+        offlineStore.setOffline(true);
+        expect(offlineStore.serverDown).toBe(false);
+        offlineStore.setOffline(false);
+        expect(offlineStore.serverDown).toBe(false);
     });
 });
 

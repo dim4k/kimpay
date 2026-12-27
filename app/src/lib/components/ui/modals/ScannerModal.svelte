@@ -1,6 +1,6 @@
 <script lang="ts">
   import { Html5Qrcode, Html5QrcodeSupportedFormats } from "html5-qrcode";
-  import { onDestroy } from "svelte";
+  import { onDestroy, untrack } from "svelte";
   import { X, LoaderCircle } from "@lucide/svelte";
   import { t } from '#lib/i18n.js';
   import Modal from './Modal.svelte';
@@ -15,18 +15,20 @@
   let html5QrCode: Html5Qrcode | null = null;
   let isScanning = $state(false);
   let errorMsg = $state<string | null>(null);
+  // Closed while the camera was still starting (or being asked for).
+  let destroyed = false;
 
   $effect(() => {
-      if (isOpen && !isScanning) {
-          startScanner();
-      } else if (!isOpen && isScanning) {
-          stopScanner();
-      }
+      // Opened or closed only: started again when it fails, its error would
+      // blink (and be read out) without end.
+      if (isOpen) untrack(startScanner);
+      else untrack(stopScanner);
   });
 
   async function startScanner() {
       // Small delay to ensure DOM is ready
       await new Promise(r => setTimeout(r, 100));
+      if (destroyed) return;
       
       try {
         if (!html5QrCode) {
@@ -56,6 +58,7 @@
                   // Scanning... ignore individual frame errors
               }
           );
+          if (destroyed) await html5QrCode.stop();
       } catch (err) {
           console.error("Failed to start scanner", err);
           isScanning = false;
@@ -89,6 +92,7 @@
   }
 
   onDestroy(() => {
+      destroyed = true;
       stopScanner();
   });
 </script>
@@ -96,11 +100,12 @@
 <Modal 
     {isOpen} 
     onClose={handleClose}
+    label={$t('join.scan_qr')}
     class="relative max-w-sm space-y-0 overflow-hidden rounded-card border border-white/10 bg-black p-0 shadow-2xl"
     backdropClass="bg-black/90 backdrop-blur-xs"
 >
     <!-- Header -->
-    <div class="absolute top-0 left-0 right-0 z-10 p-4 flex justify-between items-start bg-linear-to-b from-black/80 to-transparent">
+    <div class="absolute top-0 left-0 right-0 z-raised p-4 flex justify-between items-start bg-linear-to-b from-black/80 to-transparent">
         <h2 class="text-xl font-bold text-white drop-shadow-md">{$t('join.scan_qr')}</h2>
         <button onclick={handleClose} aria-label={$t('common.close')} class="flex h-11 w-11 items-center justify-center rounded-full bg-white/20 text-white backdrop-blur-md transition-colors hover:bg-white/30">
             <X class="h-5 w-5" />
@@ -118,7 +123,7 @@
         {/if}
 
         {#if errorMsg}
-            <div class="absolute inset-0 flex flex-col items-center justify-center p-6 text-center text-destructive bg-black/80">
+            <div role="alert" class="absolute inset-0 flex flex-col items-center justify-center p-6 text-center text-destructive bg-black/80">
                 <p class="font-medium">{errorMsg}</p>
                 <button onclick={handleClose} class="mt-4 px-4 py-2 bg-white/10 hover:bg-white/20 rounded-control text-white text-sm">
                     {$t('common.cancel')}

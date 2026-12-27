@@ -1,13 +1,13 @@
-/** Gradients of the avatars without a photo. */
+/** Gradients of the avatars without a photo: white letters read on them, 4.5:1 from end to end. */
 export const AVATAR_GRADIENTS = [
-    'from-pink-500 to-rose-500',
-    'from-purple-500 to-indigo-500',
-    'from-blue-500 to-cyan-500',
-    'from-green-500 to-emerald-500',
-    'from-yellow-400 to-orange-500',
-    'from-red-500 to-orange-500',
-    'from-indigo-400 to-purple-500',
-    'from-teal-400 to-blue-500',
+    'from-pink-600 to-rose-600',
+    'from-purple-600 to-indigo-600',
+    'from-blue-600 to-sky-700',
+    'from-green-700 to-emerald-700',
+    'from-yellow-700 to-orange-700',
+    'from-red-600 to-red-700',
+    'from-indigo-500 to-purple-600',
+    'from-teal-700 to-cyan-700',
 ] as const;
 
 /** What an avatar without a photo shows: two letters on a gradient. */

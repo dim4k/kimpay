@@ -5,7 +5,7 @@ import { prefs } from '#lib/utils/prefs.js';
 
 type Theme = 'light' | 'dark';
 
-/** The header's background (--card) in each theme. */
+/** The header's background (--card) in each theme. app.html applies the same before the first paint. */
 const THEME_COLORS: Record<Theme, string> = { light: '#ffffff', dark: '#0f172a' };
 
 /** What the user picked: a theme, or follow the system ("Auto"). */
@@ -17,9 +17,12 @@ function createThemeStore() {
     const choice = writable<ThemeChoice>('system');
     let current: ThemeChoice = 'system';
     let media: MediaQueryList | null = null;
+    // On paper: light, the browser leaves the dark backgrounds out.
+    let printing = false;
 
     function apply() {
-        const resolved: Theme = current === 'system' ? (media?.matches ? 'dark' : 'light') : current;
+        const chosen: Theme = current === 'system' ? (media?.matches ? 'dark' : 'light') : current;
+        const resolved: Theme = printing ? 'light' : chosen;
         set(resolved);
         document.documentElement.classList.toggle('dark', resolved === 'dark');
         // The browser's bar takes the header's color (--card of each theme).
@@ -41,6 +44,12 @@ function createThemeStore() {
             media.addEventListener('change', () => {
                 if (current === 'system') apply();
             });
+            const print = (on: boolean) => () => {
+                printing = on;
+                apply();
+            };
+            window.addEventListener('beforeprint', print(true));
+            window.addEventListener('afterprint', print(false));
         },
         choose: (next: ThemeChoice) => {
             if (!browser) return;

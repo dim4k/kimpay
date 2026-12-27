@@ -1,8 +1,7 @@
-# allow crawling everything by default
+# allow crawling everything: the pages that must not be indexed (groups,
+# read-only links) say so themselves, in the X-Robots-Tag header (nginx.conf).
+# Blocked here, that header would never be read.
 User-agent: *
 Allow: /
-
-# Disallow private routes
-Disallow: /k/*/settings
 
 Sitemap: https://kimpay.io/sitemap.xml

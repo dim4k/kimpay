@@ -1,6 +1,7 @@
 /**
- * A receipt photo picked outside the expense form (e.g. from the empty list),
- * handed over to the form, which scans it as soon as it opens.
+ * A receipt photo picked outside the expense form (e.g. from the empty list,
+ * or shared to the installed app: see sharedReceipt.ts), handed over to the
+ * form, which scans it as soon as it opens.
  */
 class PendingReceipt {
     private file: File | null = null;

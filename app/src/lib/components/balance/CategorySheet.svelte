@@ -43,7 +43,9 @@
     let percent = $derived(new Intl.NumberFormat($locale, { style: 'percent', maximumFractionDigits: 0 }));
 
     function money(amount: number): string {
-        return formatAmount(convert(amount, currency, displayCurrency, activeKimpay.exchangeRates), displayCurrency, $locale);
+        // No rate to the currency shown: in the group's.
+        const converted = convert(amount, currency, displayCurrency, activeKimpay.exchangeRates);
+        return converted === null ? formatAmount(amount, currency, $locale) : formatAmount(converted, displayCurrency, $locale);
     }
 
     function payerName(id: string): string {
@@ -111,8 +113,8 @@
                                 <span class="w-6 shrink-0 text-center text-lg" aria-hidden="true">{expense.icon || DEFAULT_EXPENSE_EMOJI}</span>
                                 <span class="flex min-w-0 flex-1 flex-col">
                                     <span class="truncate text-base">{expense.description}</span>
-                                    <span class="truncate text-xs text-muted-foreground">
-                                        <span class="capitalize">{day(expense.date)}</span> · {$t('expense.list.paid_by')} {payerName(expense.payer)}
+                                    <span class="truncate text-xs text-muted-foreground first-letter:uppercase">
+                                        {day(expense.date)} · {$t('expense.list.paid_by')} {payerName(expense.payer)}
                                     </span>
                                 </span>
                                 <span class="shrink-0 text-base font-semibold tabular-nums">{money(amount)}</span>

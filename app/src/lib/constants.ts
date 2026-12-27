@@ -101,7 +101,8 @@ export const STORAGE_KEYS = {
     RATES_CACHE_PREFIX: 'kimpay_rates_',
     /** Sort order of the expense list (localStorage) */
     EXPENSE_SORT: 'kimpay_expense_sort',
-    /** Amounts of the expense list: "total" or "me" (localStorage) */
+    /** Prefix: the new expense being typed in a group, if the app is unloaded (localStorage) */
+    EXPENSE_DRAFT_PREFIX: 'kimpay_expense_draft_',
     /** Payment handles of a guest's profile (localStorage) */
     PAYMENT_HANDLES: 'kimpay_payment_handles',
     /** Prefix: the "Getting started" card of a Kimpay closed (localStorage) */

@@ -1,6 +1,6 @@
 <script lang="ts">
   import { ChevronLeft, ChevronRight, X } from "@lucide/svelte";
-  import { fade } from 'svelte/transition';
+  import { fade } from '#lib/transitions.js';
   import { pb } from '#lib/pocketbase.js';
   import type { RecordModel } from 'pocketbase';
   import { untrack } from 'svelte';
@@ -39,11 +39,27 @@
       return pb.files.getURL(record as unknown as RecordModel, filename);
   }
 
-  // A swipe sideways goes to the next or previous photo.
+  // Zoomed with two fingers (the browser's own zoom): one finger then moves
+  // the photo around instead of changing it.
+  let isZoomed = $state(false);
+  $effect(() => {
+      const screen = window.visualViewport;
+      if (!screen) return;
+      const measure = () => (isZoomed = screen.scale > 1.01);
+      measure();
+      screen.addEventListener('resize', measure);
+      return () => screen.removeEventListener('resize', measure);
+  });
+
+  // A swipe sideways goes to the next or previous photo. Not a second finger.
   let swipeFrom: number | null = null;
 
+  function swipeStart(e: PointerEvent) {
+      swipeFrom = e.isPrimary && !isZoomed ? e.clientX : null;
+  }
+
   function swipeEnd(e: PointerEvent) {
-      if (swipeFrom === null) return;
+      if (swipeFrom === null || isZoomed) return;
       const dx = e.clientX - swipeFrom;
       swipeFrom = null;
       if (Math.abs(dx) < 50) return;
@@ -68,12 +84,12 @@
     {isOpen} 
     onClose={onClose}
     label={$t('expense.form.photos_label')}
-    class="w-full h-full max-w-[95vw] max-h-[85vh] bg-transparent shadow-none border-none p-0 flex items-center justify-center"
+    class="w-full h-full max-w-[95vw] max-h-[85vh] overflow-visible bg-transparent shadow-none border-none p-0 flex items-center justify-center"
     backdropClass="bg-black/90 backdrop-blur-md"
 >
     <!-- Close Button -->
     <button 
-        class="fixed top-4 right-4 p-3 bg-black/50 hover:bg-black/70 rounded-full text-white transition-colors z-50 backdrop-blur-xs"
+        class="fixed top-[max(1rem,env(safe-area-inset-top))] right-[max(1rem,env(safe-area-inset-right))] p-3 bg-black/50 hover:bg-black/70 rounded-full text-white transition-colors z-popover backdrop-blur-xs"
         onclick={onClose}
         aria-label={$t('common.close')}
     >
@@ -82,9 +98,9 @@
 
     <!-- Main Image Container -->
     <div 
-        class="relative w-full h-full flex items-center justify-center touch-pan-y"
+        class="relative w-full h-full flex items-center justify-center {isZoomed ? 'touch-manipulation' : 'touch-pan-y touch-pinch-zoom'}"
         role="presentation"
-        onpointerdown={(e) => (swipeFrom = e.clientX)}
+        onpointerdown={swipeStart}
         onpointerup={swipeEnd}
         onpointercancel={() => (swipeFrom = null)}
     >
@@ -98,32 +114,30 @@
         {/key}
         
         {#if photos.length > 1}
-            <!-- Navigation -->
-            {#if currentIndex > 0}
-                <button 
-                    class="absolute left-2 md:left-4 top-1/2 -translate-y-1/2 p-3 bg-black/50 hover:bg-black/70 rounded-full text-white transition-colors z-10 backdrop-blur-xs"
-                    onclick={(e) => { e.stopPropagation(); prev(); }}
-                    aria-label={$t('gallery.previous')}
-                >
-                    <ChevronLeft class="h-8 w-8" />
-                </button>
-            {/if}
-            
-            {#if currentIndex < photos.length - 1}
-                <button 
-                    class="absolute right-2 md:right-4 top-1/2 -translate-y-1/2 p-3 bg-black/50 hover:bg-black/70 rounded-full text-white transition-colors z-10 backdrop-blur-xs"
-                    onclick={(e) => { e.stopPropagation(); next(); }}
-                    aria-label={$t('gallery.next')}
-                >
-                    <ChevronRight class="h-8 w-8" />
-                </button>
-            {/if}
+            <!-- Both always there, so that the one just used keeps the focus
+                 at the first and last photo. -->
+            <button
+                class="absolute left-2 wide:left-4 top-1/2 -translate-y-1/2 p-3 bg-black/50 hover:bg-black/70 aria-disabled:cursor-default aria-disabled:bg-black/50 aria-disabled:text-white/40 rounded-full text-white transition-colors z-raised backdrop-blur-xs"
+                onclick={(e) => { e.stopPropagation(); prev(); }}
+                aria-label={$t('gallery.previous')}
+                aria-disabled={currentIndex === 0}
+            >
+                <ChevronLeft class="h-8 w-8" />
+            </button>
+            <button
+                class="absolute right-2 wide:right-4 top-1/2 -translate-y-1/2 p-3 bg-black/50 hover:bg-black/70 aria-disabled:cursor-default aria-disabled:bg-black/50 aria-disabled:text-white/40 rounded-full text-white transition-colors z-raised backdrop-blur-xs"
+                onclick={(e) => { e.stopPropagation(); next(); }}
+                aria-label={$t('gallery.next')}
+                aria-disabled={currentIndex === photos.length - 1}
+            >
+                <ChevronRight class="h-8 w-8" />
+            </button>
         {/if}
     </div>
 
     <!-- Indicators -->
     {#if photos.length > 1}
-        <div class="fixed bottom-4 left-0 right-0 flex justify-center z-50">
+        <div class="fixed bottom-[max(1rem,env(safe-area-inset-bottom))] left-0 right-0 flex justify-center z-popover">
             {#each photos as _, i (i)}
                 <!-- A small dot in a target big enough for a finger. -->
                 <button 

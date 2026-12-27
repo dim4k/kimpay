@@ -36,13 +36,13 @@ const expense = (overrides: Partial<Expense>): Expense => ({
     ...overrides,
 });
 
-const input = (expenses: Expense[]): ExportInput => ({
+const input = (expenses: Expense[], locale = 'en-US'): ExportInput => ({
     kimpay,
     expenses,
     participants: [participant('p1', 'Alice'), participant('p2', 'Bob, Jr.')],
     rates: {},
     t,
-    locale: 'en-US',
+    locale,
 });
 
 describe('utils/export', () => {
@@ -54,7 +54,7 @@ describe('utils/export', () => {
         const [table] = toCsv(input([expense({}), expense({ amount: 3, currency: 'USD', exchange_rate: 0.9 })])).split('\n\n');
         const lines = table!.split('\n');
 
-        expect(lines[0]).toBe('export.col.date,export.col.desc,export.col.amount,export.col.currency,export.col.payer,export.col.for,export.col.type,export.col.note');
+        expect(lines[0]).toBe('\uFEFFexport.col.date,export.col.desc,export.col.amount,export.col.currency,export.col.payer,export.col.for,export.col.type,export.col.note');
         expect(lines).toHaveLength(3);
         expect(lines[1]).toBe('1/15/2026,Dinner,12.50,EUR,Alice,"Alice; Bob, Jr.",export.type.expense,');
         expect(lines[2]).toContain(',3.00,USD,');
@@ -82,6 +82,29 @@ describe('utils/export', () => {
         const note = 'Deposit,\nthe rest on arrival';
         expect(toCsv(input([expense({ notes: note })]))).toContain(',export.type.expense,"Deposit,\nthe rest on arrival"');
         expect(toMarkdown(input([expense({ notes: note })]))).toContain('| export.type.expense | Deposit, the rest on arrival |');
+    });
+
+    it.each(['fr', 'de', 'es', 'pt'])('writes the CSV as a spreadsheet in %s reads it', (locale) => {
+        const csv = toCsv(input([
+            expense({ amount: 1412.5, description: 'Hôtel; petit-déjeuner', split: { mode: 'shares', values: { p1: 4, p2: 1 } } }),
+        ], locale));
+        const [table, balances, transfers] = csv.trimEnd().split('\n\n');
+
+        // The mark of UTF-8, once, at the very start.
+        expect(csv.lastIndexOf('\uFEFF')).toBe(0);
+        expect(table).toContain('\uFEFFexport.col.date;export.col.desc;export.col.amount;');
+        expect(table).toContain(';"Hôtel; petit-déjeuner";1412,50;EUR;Alice;"Alice (1130,00); Bob, Jr. (282,50)";');
+        expect(balances).toContain('Alice;282,50');
+        expect(balances).toContain('Bob, Jr.;-282,50');
+        expect(transfers).toContain('Bob, Jr.;Alice;282,50');
+    });
+
+    it('writes whole amounts for currencies without decimals', () => {
+        expect(toCsv(input([expense({ amount: 5000, currency: 'JPY', exchange_rate: 0.006 })], 'fr'))).toContain(';5000;JPY;');
+    });
+
+    it('keeps the decimal point in Markdown', () => {
+        expect(toMarkdown(input([expense({})], 'fr'))).toContain('| 12.50 EUR |');
     });
 
     it('quotes CSV fields containing separators or quotes', () => {

@@ -4,12 +4,15 @@
     let { 
         title,
         description,
+        level = 2,
         class: className = "",
         icon,
         action
     }: {
         title?: string,
         description: string,
+        /** Heading level of the title: 1 when nothing else titles the page */
+        level?: 1 | 2,
         class?: string,
         icon?: Snippet,
         action?: Snippet
@@ -23,7 +26,7 @@
         </div>
     {/if}
     {#if title}
-        <h2 class="text-base font-semibold">{title}</h2>
+        <svelte:element this={level === 1 ? 'h1' : 'h2'} class="text-base font-semibold">{title}</svelte:element>
     {/if}
     <p class="text-sm text-muted-foreground max-w-xs {title ? 'mt-1' : ''}">{description}</p>
     {#if action}

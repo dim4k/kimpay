@@ -55,9 +55,9 @@ routerAdd("POST", "/api/kimpay/share", (c) => {
         }
 
         // Only the link of an existing group of the app can be sent (no open
-        // email relay): `<app origin>/k/<id>`.
+        // email relay): `<app origin>/k/<id>`, with the sender's language or not.
         const { isAllowedOrigin } = require(`${__hooks}/lib/origin.js`);
-        const link = /^(https?:\/\/[^\/?#\s]+)\/k\/([a-zA-Z0-9]{15})$/.exec(url);
+        const link = /^(https?:\/\/[^\/?#\s]+)\/k\/([a-zA-Z0-9]{15})(?:\?l=[a-z]{2})?$/.exec(url);
         if (!link || !isAllowedOrigin(link[1])) {
             return c.json(400, { message: "Invalid url" });
         }
@@ -102,8 +102,10 @@ routerAdd("POST", "/api/kimpay/share", (c) => {
                 text: `${kimpayName}\n${url}`,
             });
         } catch (err) {
-            // Email delivery may fail when no SMTP is configured; not fatal.
+            // The app says so, and offers to try again: this email may be the
+            // only way back to the group.
             console.error("Kimpay Share - email send failed");
+            return c.json(500, { message: "Email not sent" });
         }
 
         return c.json(200, { success: true });

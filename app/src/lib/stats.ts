@@ -18,6 +18,8 @@ export function spendingByCategory(
     for (const e of spending(expenses)) {
         if (e.amount <= 0) continue;
         const value = toKimpayAmount(e, kimpayCurrency, rates);
+        // No exchange rate yet: in none of the sums (here and below).
+        if (value === null) continue;
         const key = emojiCategory(e.icon);
         totals.set(key, (totals.get(key) ?? 0) + (e.is_income ? -value : value));
     }
@@ -54,6 +56,7 @@ export function groupStats(expenses: Expense[], kimpayCurrency: string, rates: R
         const day = e.date.slice(0, 10);
         if (!first || day < first) first = day;
         if (!last || day > last) last = day;
+        if (value === null) continue;
         if (e.is_income) {
             total -= value;
             continue;
@@ -106,6 +109,7 @@ export function categoryDetail(
     const spent: { expense: Expense; amount: number }[] = [];
     for (const e of items) {
         const value = toKimpayAmount(e, kimpayCurrency, rates);
+        if (value === null) continue;
         const sign = e.is_income ? -1 : 1;
         total += sign * value;
         if (participantId && e.amount > 0) mine += sign * (expenseShare(e, participantId, participantIds) / e.amount) * value;

@@ -1,4 +1,4 @@
-import { type APIRequestContext, type Page, expect } from '@playwright/test';
+import { type APIRequestContext, type Page, expect, type Locator } from '@playwright/test';
 import { createHash, randomBytes } from 'node:crypto';
 
 const PB_URL = process.env.PUBLIC_POCKETBASE_URL || 'http://localhost:8090';
@@ -22,7 +22,10 @@ export async function createKimpay(page: Page, kimpayName: string = 'Test Kimpay
     
     // Wait for redirection to dashboard
     await expect(page).toHaveURL(/\/k\//);
-    await expect(page.getByText(kimpayName)).toBeVisible();
+    // First: the title of the page, read out to screen readers, says it too.
+    await expect(page.getByText(kimpayName).first()).toBeVisible();
+    // The name is shown before the group itself: wait for that one, a test may leave at once.
+    await expect.poll(() => page.evaluate(() => localStorage.getItem('kimpay_last_group'))).toBe(new URL(page.url()).pathname.split('/')[2]);
 }
 
 /**
@@ -58,7 +61,7 @@ export async function dismissInstallPrompt(page: Page) {
 
 /** Opens the profile (avatar): a sheet, centered on desktop. */
 export async function openProfile(page: Page) {
-    await page.getByRole('button', { name: 'Menu' }).click();
+    await page.getByRole('button', { name: 'Profile' }).click();
 }
 
 /**
@@ -167,4 +170,14 @@ export function expenseSheet(page: Page) {
 /** Closes the expense form with the close button of its header (phones also have a handle named "Close"). */
 export async function closeExpenseSheet(page: Page) {
     await expenseSheet(page).locator('header').getByRole('button', { name: 'Close' }).click();
+}
+
+/**
+ * Clicks the button that adds a member, up to the server's answer: the name is
+ * shown before it, and a test leaving the page at once would cancel the request.
+ */
+export async function addsMember(page: Page, button: Locator) {
+    const saved = page.waitForResponse((r) => r.request().method() === 'POST' && r.url().includes('/collections/participants/records'));
+    await button.click();
+    await saved;
 }

@@ -35,6 +35,8 @@
   import LinkShare from '#lib/components/LinkShare.svelte';
   import InviteSheet from '#lib/components/members/InviteSheet.svelte';
   import { copyLink } from '#lib/utils/share.js';
+  import { linkToSend } from '#lib/utils/members.js';
+  import { isSettled } from '#lib/balance.js';
 
   // Get ActiveKimpay from context
   const ctx = getActiveKimpayContext();
@@ -135,7 +137,7 @@
   let isInviteOpen = $state(false);
 
   async function copyInviteLink() {
-      if (await copyLink(inviteLink)) toasts.success($t('share.copy_success'));
+      if (await copyLink(linkToSend(inviteLink, $locale))) toasts.success($t('share.copy_success'));
       else toasts.error($t('share.copy_error'));
   }
 
@@ -169,11 +171,27 @@
   // The read-only link: one line here, its sheet to give it or turn it off.
   let isReadonlyOpen = $state(false);
 
+  /**
+   * What leaving does (see kimpayService.leave): the name goes away for
+   * everyone, or stays in the group with its expenses. Then the one thing to
+   * know before: a balance not settled, else (without an account) that the
+   * link is the way back.
+   */
+  function leaveDescription(): string {
+      const id = currentParticipantId;
+      if (!id || !activeKimpay) return $t('settings.actions.remove_desc');
+      const stays = kimpay?.created_by === id || activeKimpay.expenses.some((e) => e.payer === id || e.involved?.includes(id));
+      return [
+          $t(stays ? 'modal.leave.desc' : 'modal.leave.desc_unused'),
+          !isSettled(activeKimpay.myBalance) ? $t('modal.leave.unsettled') : !auth.user ? $t('modal.leave.keep_link') : '',
+      ].filter(Boolean).join(' ');
+  }
+
   function requestLeave() {
       if (offlineStore.isOffline) return;
       modals.confirm({
           title: $t('modal.leave.title'),
-          description: $t('modal.leave.desc'),
+          description: leaveDescription(),
           confirmText: $t('modal.leave.confirm'),
           cancelText: $t('common.cancel'),
           variant: 'destructive',
@@ -279,11 +297,11 @@
     <section class="space-y-2">
         <SectionLabel title={$t('settings.section.share')} />
         <ListGroup>
-            <div class="flex min-h-14 items-center pr-4 first:rounded-t-[inherit] last:rounded-b-[inherit]">
+            <div class="flex min-h-14 flex-wrap items-center justify-end pr-4 first:rounded-t-[inherit] last:rounded-b-[inherit]">
                 <button
                     type="button"
                     onclick={() => isInviteOpen = true}
-                    class="flex min-w-0 flex-1 items-center gap-3 self-stretch rounded-r-control py-3 pl-4 pr-2 text-left transition-colors duration-150 hover:bg-muted/60 focus-ring-inset"
+                    class="flex min-w-0 flex-1 basis-40 items-center gap-3 self-stretch rounded-r-control py-3 pl-4 pr-2 text-left transition-colors duration-150 hover:bg-muted/60 focus-ring-inset"
                 >
                     <IconTile size="sm" tone="primary"><Link /></IconTile>
                     <span class="flex min-w-0 flex-1 flex-col">

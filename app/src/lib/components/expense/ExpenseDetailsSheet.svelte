@@ -49,8 +49,9 @@
     let title = $derived(expense ? (expense.is_reimbursement ? $t('balance.reimbursement') : expense.description) : '');
 
     // In another currency: "≈ €44.10" next to an amount.
+    // (nothing without an exchange rate).
     let rate = $derived(
-        expense && currency !== kimpayCurrency && expense.amount > 0 ? toKimpayAmount(expense, kimpayCurrency, exchangeRates) / expense.amount : null
+        expense && currency !== kimpayCurrency && expense.amount > 0 ? (toKimpayAmount(expense, kimpayCurrency, exchangeRates) ?? 0) / expense.amount : null
     );
     function approx(value: number): string | null {
         return rate ? `≈ ${formatAmount(value * rate, kimpayCurrency, $locale)}` : null;
@@ -76,7 +77,7 @@
         const left = participantIds.filter((id) => !(expense.involved ?? []).includes(id));
         if (left.length === 0) return $t('expense.list.everyone', { count: String(count) });
         if (left.length <= 2) {
-            const names = left.map((id) => (currentUserId === id ? $t('common.you_in_sentence') : participantsById.get(id)?.name ?? $t('common.unknown'))).join(', ');
+            const names = left.map((id) => (currentUserId === id ? $t('expense.list.but_you') : participantsById.get(id)?.name ?? $t('common.unknown'))).join(', ');
             return $t('expense.list.everyone_but', { names });
         }
         return null;
@@ -200,7 +201,7 @@
                         <button
                             type="button"
                             onclick={() => openGallery(index)}
-                            class="block h-16 w-16 overflow-hidden rounded-control border bg-muted transition-opacity hover:opacity-80 focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring"
+                            class="block h-16 w-16 overflow-hidden rounded-control border bg-muted transition-opacity hover:opacity-80"
                             aria-label={$t('expense.list.open_photo', { index: String(index + 1) })}
                         >
                             <img src={thumbnail(filename)} alt="" loading="lazy" class="h-full w-full object-cover" />

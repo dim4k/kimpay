@@ -1,4 +1,5 @@
 import { pb } from '#lib/pocketbase.js';
+import { isNetworkError } from '#lib/utils/errors.js';
 
 export interface OcrResult {
     description: string;
@@ -101,6 +102,19 @@ export async function compressImage(file: File, maxSizeKB = 1024): Promise<strin
 }
 
 /**
+ * A photo to send: its smaller version when it is over `maxSizeKB`, itself
+ * when the browser cannot draw it (HEIC outside Safari) or gains nothing.
+ */
+export async function lighterPhoto(file: File, maxSizeKB = 1024): Promise<File> {
+    if (file.size <= maxSizeKB * 1024) return file;
+    const dataUrl = await compressImage(file, maxSizeKB).catch(() => null);
+    if (!dataUrl) return file;
+    const bytes = Uint8Array.from(atob(dataUrl.slice(dataUrl.indexOf(',') + 1)), (c) => c.charCodeAt(0));
+    if (bytes.length >= file.size) return file;
+    return new File([bytes], file.name.replace(/\.[^.]*$/, '') + '.jpg', { type: 'image/jpeg' });
+}
+
+/**
  * Reads a receipt photo: compressed first when the browser can draw it
  * (formats it cannot, like HEIC outside Safari, are sent as is: the scanner
  * reads them).
@@ -113,7 +127,7 @@ export async function readReceipt(file: File, language: string): Promise<OcrResu
 /** Why a receipt could not be read, from the error of `readReceipt`. */
 export function scanErrorKey(
     error: unknown,
-): 'expense.form.scan_login_required_desc' | 'expense.form.scan_rate_limited' | 'expense.form.scan_unreadable' | 'error.generic' {
+): 'expense.form.scan_login_required_desc' | 'expense.form.scan_rate_limited' | 'expense.form.scan_unreadable' | 'error.network' | 'error.generic' {
     // PocketBase errors carry the HTTP status (not in the message).
     switch ((error as { status?: number } | null)?.status) {
         case 401:
@@ -123,6 +137,6 @@ export function scanErrorKey(
         case 422:
             return 'expense.form.scan_unreadable';
         default:
-            return 'error.generic';
+            return isNetworkError(error) ? 'error.network' : 'error.generic';
     }
 }

@@ -1,5 +1,15 @@
 import { describe, it, expect } from 'vitest';
-import { calculateBalances, calculateDebts, expenseImpact, expenseShare, shareOf, type Transaction } from '../../src/lib/balance';
+import {
+    awaitingRate,
+    calculateBalances,
+    calculateDebts,
+    expenseImpact,
+    expenseShare,
+    shareOf,
+    toKimpayAmount,
+    totalSpent,
+    type Transaction,
+} from '../../src/lib/balance';
 import type { Expense, Participant } from '../../src/lib/types';
 
 function createParticipant(id: string, name: string): Participant {
@@ -335,5 +345,26 @@ describe('settled amounts', () => {
         expect(balanceSign(12)).toBe('+');
         expect(balanceSign(-12)).toBe('−');
         expect(balanceSign(-0.001)).toBe('');
+    });
+});
+
+describe('an expense in a currency without rate', () => {
+    const people = [createParticipant('a', 'A'), createParticipant('b', 'B')];
+    const yen = { ...createExpense('y', 5000, 'a', ['a', 'b']), currency: 'JPY' };
+    const expenses = [createExpense('e', 20, 'a', ['a', 'b']), yen];
+
+    it('waits for it, out of every sum, never counted 1 for 1', () => {
+        expect(toKimpayAmount(yen, 'EUR', {})).toBeNull();
+        expect(awaitingRate(expenses, 'EUR', {})).toEqual([yen]);
+        expect(totalSpent(expenses, 'EUR', {})).toBe(20);
+        expect(shareOf(expenses, people, 'a', 'EUR', {})).toBe(10);
+        expect(calculateBalances(expenses, people, 'EUR', {})).toEqual({ a: 10, b: -10 });
+        expect(calculateDebts(expenses, people, 'EUR', {})).toEqual([{ from: 'b', to: 'a', amount: 10, currency: 'EUR' }]);
+    });
+
+    it('counts as soon as there is one, of today or of the expense', () => {
+        expect(awaitingRate(expenses, 'EUR', { jpy: 100 })).toEqual([]);
+        expect(totalSpent(expenses, 'EUR', { jpy: 100 })).toBe(70);
+        expect(totalSpent([{ ...yen, exchange_rate: 0.01 }], 'EUR', {})).toBe(50);
     });
 });

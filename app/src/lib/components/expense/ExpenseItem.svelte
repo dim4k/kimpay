@@ -1,5 +1,5 @@
 <script lang="ts">
-    import { ArrowDownLeft, Camera, Copy, Repeat, Trash2 } from "@lucide/svelte";
+    import { ArrowDownLeft, Camera, CloudOff, Copy, Repeat, Trash2 } from "@lucide/svelte";
     import { t, locale } from '#lib/i18n.js';
     import { repeatFrequency } from '#lib/repeat.js';
     import { DEFAULT_EXPENSE_EMOJI } from '#lib/constants.js';
@@ -22,6 +22,7 @@
         kimpayCurrency,
         exchangeRates,
         isNew = false,
+        waiting = false,
         readonly = false,
         selected = false,
     }: {
@@ -34,6 +35,8 @@
         exchangeRates: Record<string, number>;
         /** Added by someone else since my last visit. */
         isNew?: boolean;
+        /** Added or changed here, not sent yet (offline) */
+        waiting?: boolean;
         /** Read-only link: no swipe */
         readonly?: boolean;
         /** Open in the panel beside the list (computers) */
@@ -51,9 +54,10 @@
     let frequencyLabel = $derived($t(`expense.repeat.${repeatFrequency(expense.repeat_every)}`));
     let currency = $derived(expense.currency || DEFAULT_CURRENCY);
 
-    // In another currency: "≈ €44.10" under the amount.
+    // In another currency: "≈ €44.10" under the amount (nothing without an
+    // exchange rate).
     let rate = $derived(
-        currency !== kimpayCurrency && expense.amount > 0 ? toKimpayAmount(expense, kimpayCurrency, exchangeRates) / expense.amount : null
+        currency !== kimpayCurrency && expense.amount > 0 ? (toKimpayAmount(expense, kimpayCurrency, exchangeRates) ?? 0) / expense.amount : null
     );
     function approx(value: number): string | null {
         return rate ? `≈ ${formatAmount(value * rate, kimpayCurrency, $locale)}` : null;
@@ -72,10 +76,8 @@
     let paidByMe = $derived(!!currentUserId && expense.payer === currentUserId);
 
     // "Paid by Laetitia", or "Paid by you" in bold: what I paid stands out.
-    let payerLabel = $derived.by(() => {
-        const paidBy = expense.is_income ? $t('expense.list.received_by') : $t('expense.list.paid_by');
-        return `${paidBy} ${inSentence(expense.payer, expense.expand?.payer?.name)}`;
-    });
+    let paidBy = $derived(expense.is_income ? $t('expense.list.received_by') : $t('expense.list.paid_by'));
+    let payerLabel = $derived(`${paidBy} ${inSentence(expense.payer, expense.expand?.payer?.name)}`);
 
     // A reimbursement is titled by who paid whom ("Léa → you").
     let reimbursementTitle = $derived.by(() => {
@@ -139,13 +141,13 @@
         aria-haspopup="dialog"
         aria-current={selected ? 'true' : undefined}
         onclick={() => onOpen(expense)}
-        class="flex w-full items-center gap-3 px-4 py-3 text-left transition-colors duration-150 hover:bg-muted/50 focus-ring-inset aria-[current]:bg-primary-soft/60 {expense.is_reimbursement ? 'rounded-[inherit]' : ''}"
+        class="flex w-full flex-wrap items-center gap-x-3 gap-y-1 px-4 py-3 text-left @3xl:flex-nowrap transition-colors duration-150 hover:bg-muted/50 focus-ring-inset aria-[current]:bg-primary-soft/60 {expense.is_reimbursement ? 'rounded-[inherit]' : ''}"
     >
         {#if expense.is_reimbursement}
             <!-- Who paid whom, side by side (as wide as an expense's tile). -->
             <span class="flex w-10 shrink-0 items-center" aria-hidden="true">
-                <Avatar name={payer?.name ?? ''} record={payer} class="size-6.5 shrink-0 text-[0.5625rem]" />
-                <Avatar name={receiver?.name ?? ''} record={receiver} class="-ml-3 size-6.5 shrink-0 text-[0.5625rem] ring-2 ring-background" />
+                <Avatar name={payer?.name ?? ''} record={payer} class="size-6 shrink-0 text-[0.5625rem]" />
+                <Avatar name={receiver?.name ?? ''} record={receiver} class="-ml-2 size-6 shrink-0 text-[0.5625rem] ring-2 ring-background" />
             </span>
         {:else}
             <IconTile tone="muted" class="relative text-foreground">
@@ -158,11 +160,16 @@
             </IconTile>
         {/if}
 
-        <span class="min-w-0 flex-1">
+        <!-- Its least width, in rem: with the text enlarged a lot, the amount
+             goes under it rather than over it. -->
+        <span class="min-w-0 flex-1 basis-18">
             <span class="flex min-w-0 items-center gap-1.5 text-base font-medium">
                 <span class="truncate">{expense.is_reimbursement ? reimbursementTitle : expense.description}</span>
                 {#if repeats}
                     <Repeat class="h-3.5 w-3.5 shrink-0 text-muted-foreground" role="img" aria-label={frequencyLabel} />
+                {/if}
+                {#if waiting}
+                    <CloudOff class="h-3.5 w-3.5 shrink-0 text-muted-foreground" role="img" aria-label={$t('expense.list.waiting')} />
                 {/if}
             </span>
             <!-- The type first (money in, reimbursement). In a wide list, who
@@ -179,7 +186,11 @@
                         </Badge>
                     {/if}
                     <span class="flex min-w-0 items-center gap-1 @3xl:hidden">
-                        <span class="truncate {paidByMe ? 'font-semibold text-foreground' : ''}">{payerLabel}</span>
+                        <!-- Narrow: the name alone, the one part that differs. -->
+                        <span class="truncate {paidByMe ? 'font-semibold text-foreground' : ''}">
+                            <span class="@sm:hidden"><span class="sr-only">{`${paidBy} `}</span>{nameOf(expense.payer, payer?.name)}</span>
+                            <span class="hidden @sm:inline">{payerLabel}</span>
+                        </span>
                         <span aria-hidden="true">·</span>
                         {#if involvesMe}
                             <Badge tone="primary">{peopleLabel}</Badge>
@@ -217,7 +228,7 @@
         {/if}
         <!-- The room of the hover actions (below), so they cover nothing. -->
         <span class="hidden w-[4.75rem] shrink-0 pointer-fine:@3xl:block" aria-hidden="true"></span>
-        <span class="shrink-0 text-right @3xl:w-32">
+        <span class="ml-auto shrink-0 text-right @3xl:w-32">
             <!-- A reimbursement moves no spending: grey, not bold. -->
             <span class="block whitespace-nowrap text-base tabular-nums {expense.is_reimbursement ? 'font-medium text-muted-foreground' : 'font-semibold'}">
                 {expense.is_income ? '+' : ''}{formatAmount(expense.amount, currency, $locale)}
@@ -235,7 +246,7 @@
                     type="button"
                     onclick={() => onDuplicate(expense)}
                     class="flex h-9 w-9 items-center justify-center rounded-control border bg-card text-muted-foreground shadow-sm transition-colors hover:text-foreground"
-                    aria-label={$t('expense.list.duplicate')}
+                    aria-label="{$t('expense.list.duplicate')}: {expense.description}"
                     title={$t('expense.list.duplicate')}
                 >
                     <Copy class="h-4 w-4" />
@@ -246,7 +257,7 @@
                     type="button"
                     onclick={() => onRequestDelete?.(expense.id)}
                     class="flex h-9 w-9 items-center justify-center rounded-control border bg-card text-destructive shadow-sm transition-colors hover:bg-destructive/10"
-                    aria-label={$t('common.delete')}
+                    aria-label="{$t('common.delete')}: {expense.description}"
                     title={$t('common.delete')}
                 >
                     <Trash2 class="h-4 w-4" />

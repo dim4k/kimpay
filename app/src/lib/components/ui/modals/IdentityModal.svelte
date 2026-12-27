@@ -16,9 +16,11 @@
   import ModalHeader from './ModalHeader.svelte';
   import Avatar from '#lib/components/ui/Avatar.svelte';
   import ListGroup from '#lib/components/ui/ListGroup.svelte';
+  import ListRow from '#lib/components/ui/ListRow.svelte';
   import FieldError from '#lib/components/ui/FieldError.svelte';
   import { NAME_MAX_LENGTH } from '#lib/constants.js';
   import { findSimilarName } from '#lib/utils/names.js';
+  import { hasJoined } from '#lib/utils/members.js';
   
   let { isOpen }: { isOpen: boolean } = $props();
 
@@ -35,6 +37,8 @@
   let newParticipantName = $state("");
   let createError = $state("");
 
+  const isHere = (p: Participant) => hasJoined(p, selectedParticipantId);
+
   // Filter out participants already linked to a User (unless it's the current logged-in user)
   let selectableParticipants = $derived(
     participants.filter(p => {
@@ -45,6 +49,9 @@
       // Otherwise, someone else owns this participant - hide it
       return false;
     })
+    // The names still free first. The others stay: the same person comes
+    // back on a new device.
+    .sort((a, b) => Number(isHere(a)) - Number(isHere(b)))
   );
 
   // Opened from their own invite link: "Are you Coralie?" first, unless
@@ -128,19 +135,23 @@
 
     <ListGroup>
         {#each selectableParticipants as p (p.id)}
-            <button
-                type="button"
-                class="flex w-full min-h-14 items-center gap-3 px-4 py-2 text-left transition-colors duration-150 first:rounded-t-[inherit] last:rounded-b-[inherit] hover:bg-muted/60 focus-ring-inset {selectedParticipantId === p.id ? 'bg-primary-soft' : ''}"
+            <ListRow
+                title={p.name}
+                subtitle={isHere(p) ? $t('identity.already_here') : undefined}
+                class={selectedParticipantId === p.id ? 'bg-primary-soft' : ''}
                 onclick={() => selectParticipant(p.id)}
             >
-                <Avatar name={p.name} record={p} class="h-10 w-10 text-sm" />
-                <span class="flex-1 truncate text-base font-medium">{p.name}</span>
-                {#if selectedParticipantId === p.id}
-                    <Check class="h-5 w-5 text-primary" />
-                {:else}
-                    <ChevronRight class="h-4 w-4 text-muted-foreground" />
-                {/if}
-            </button>
+                {#snippet lead()}
+                    <Avatar name={p.name} record={p} class="h-10 w-10 text-sm" />
+                {/snippet}
+                {#snippet trailing()}
+                    {#if selectedParticipantId === p.id}
+                        <Check class="h-5 w-5 shrink-0 text-primary" />
+                    {:else}
+                        <ChevronRight class="h-4 w-4 shrink-0 text-muted-foreground" />
+                    {/if}
+                {/snippet}
+            </ListRow>
         {/each}
         <!-- Not in the list: the last line, as on the Members tab. -->
         <div class="space-y-2 px-4 py-3">
@@ -151,6 +162,8 @@
                     bind:value={newParticipantName}
                     maxlength={NAME_MAX_LENGTH}
                     id="identity-new"
+                    autocomplete="given-name"
+                    enterkeyhint="done"
                     aria-invalid={!!createError}
                     aria-describedby={createError ? 'identity-new-error' : undefined}
                     onkeydown={(e) => e.key === 'Enter' && createAndSelectParticipant()}
@@ -169,6 +182,10 @@
             <FieldError id="identity-new-error" message={createError} />
         </div>
     </ListGroup>
+    <!-- Mandatory, but a wrong link must not be a dead end (leaving the group closes this). -->
+    {#if !activeKimpayGlobal.myParticipant}
+        <Button variant="ghost" href="/" class="w-full">{$t('my_kimpays.title')}</Button>
+    {/if}
     {/if}
 </Modal>
 {/if}

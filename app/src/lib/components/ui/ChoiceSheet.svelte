@@ -1,7 +1,9 @@
 <script lang="ts">
     import { Check, Search } from '@lucide/svelte';
     import { Input } from '#lib/components/ui/input/index.js';
+    import { t } from '#lib/i18n.js';
     import ListGroup from '#lib/components/ui/ListGroup.svelte';
+    import ListRow from '#lib/components/ui/ListRow.svelte';
     import Modal from '#lib/components/ui/modals/Modal.svelte';
     import ModalHeader from '#lib/components/ui/modals/ModalHeader.svelte';
 
@@ -45,7 +47,9 @@
 
     let query = $state('');
     $effect(() => {
-        if (isOpen) query = '';
+        if (!isOpen) return;
+        query = '';
+        moved = null;
     });
 
     function normalize(text: string): string {
@@ -62,6 +66,28 @@
         onselect(next);
         onClose();
     }
+
+    // A radio group: one Tab stop, the arrows go from one choice to the next.
+    // They only move the focus: choosing closes the sheet (Enter or Space).
+    let moved = $state<string | null>(null);
+    let tabbable = $derived([moved, value].find((v) => shown.some((c) => c.value === v)) ?? shown[0]?.value);
+
+    function onkeydown(e: KeyboardEvent) {
+        const i = shown.findIndex((c) => c.value === tabbable);
+        const next = ({ ArrowDown: i + 1, ArrowRight: i + 1, ArrowUp: i - 1, ArrowLeft: i - 1, Home: 0, End: shown.length - 1 } as Record<string, number>)[e.key];
+        if (next === undefined) return;
+        e.preventDefault();
+        const index = (next + shown.length) % shown.length;
+        moved = shown[index]!.value;
+        (e.currentTarget as HTMLElement).querySelectorAll<HTMLElement>('[role="radio"]')[index]?.focus();
+    }
+
+    // Read out while typing: how many are left.
+    let found = $derived.by(() => {
+        const text = query.trim();
+        if (!text) return '';
+        return shown.length > 0 ? $t('filter.results', { count: String(shown.length) }) : (noResult?.(text) ?? '');
+    });
 
     // Typing right away on a computer; on a phone, the keyboard would cover the list.
     function focusOnDesktop(node: HTMLInputElement) {
@@ -87,35 +113,38 @@
         </div>
     {/if}
 
-    {#if shown.length === 0}
-        <p class="py-8 text-center text-sm text-muted-foreground">{noResult?.(query.trim()) ?? ''}</p>
-    {:else}
-        <ListGroup>
-            <div role="radiogroup" aria-label={title} class="divide-y divide-border">
-                {#each shown as choice (choice.value)}
-                    <button
-                        type="button"
-                        role="radio"
-                        aria-checked={choice.value === value}
-                        lang={choice.lang}
-                        onclick={() => choose(choice.value)}
-                        class="flex w-full min-h-14 items-center gap-3 px-4 py-2 text-left transition-colors duration-150 first:rounded-t-[inherit] last:rounded-b-[inherit] hover:bg-muted/60 focus-ring-inset"
-                    >
-                        {#if choice.lead}
+    <p class="sr-only" role="status">{found}</p>
+
+    <!-- With a search, a fixed height: the sheet does not shrink with the
+         results, down behind the phone's keyboard. -->
+    <div class={searchPlaceholder ? '-mx-2 h-[min(50dvh,22rem)] overflow-y-auto px-2' : ''}>
+        {#if shown.length === 0}
+            <p class="py-8 text-center text-sm text-muted-foreground">{noResult?.(query.trim()) ?? ''}</p>
+        {:else}
+            <ListGroup>
+                <div role="radiogroup" aria-label={title} tabindex="-1" {onkeydown} class="divide-y divide-border rounded-[inherit]">
+                    {#each shown as choice (choice.value)}
+                        {#snippet symbol()}
                             <span class="flex h-9 w-9 shrink-0 items-center justify-center rounded-control bg-muted text-base font-semibold" aria-hidden="true">{choice.lead}</span>
-                        {/if}
-                        <span class="flex min-w-0 flex-1 flex-col">
-                            <span class="truncate text-base font-medium">{choice.label}</span>
-                            {#if choice.detail}
-                                <span class="truncate text-sm text-muted-foreground">{choice.detail}</span>
-                            {/if}
-                        </span>
-                        {#if choice.value === value}
-                            <Check class="h-5 w-5 shrink-0 text-primary" />
-                        {/if}
-                    </button>
-                {/each}
-            </div>
-        </ListGroup>
-    {/if}
+                        {/snippet}
+                        <ListRow
+                            title={choice.label}
+                            subtitle={choice.detail}
+                            role="radio"
+                            aria-checked={choice.value === value}
+                            tabindex={choice.value === tabbable ? 0 : -1}
+                            lang={choice.lang}
+                            onclick={() => choose(choice.value)}
+                            class="py-2"
+                            lead={choice.lead ? symbol : undefined}
+                        >
+                            {#snippet trailing()}
+                                {#if choice.value === value}<Check class="h-5 w-5 shrink-0 text-primary" />{/if}
+                            {/snippet}
+                        </ListRow>
+                    {/each}
+                </div>
+            </ListGroup>
+        {/if}
+    </div>
 </Modal>

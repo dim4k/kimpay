@@ -17,7 +17,7 @@ test.describe('Expense list', () => {
 
     test('a line opens its sheet, read first, saved once changed', async ({ page }) => {
         await addExpense(page, 'Museum', '18');
-        const line = page.getByRole('button', { name: /Museum/ });
+        const line = page.getByRole('button', { name: /^Museum/ });
         await expect(line).toHaveAttribute('aria-haspopup', 'dialog');
         await line.click();
 
@@ -26,12 +26,12 @@ test.describe('Expense list', () => {
         await expect(sheet.getByRole('button', { name: /update expense/i })).toHaveCount(0);
         await sheet.getByPlaceholder('What was it for?').fill('Museum tickets');
         await sheet.getByRole('button', { name: /update expense/i }).click();
-        await expect(page.getByRole('button', { name: /Museum tickets/ })).toBeVisible();
+        await expect(page.getByRole('button', { name: /^Museum tickets/ })).toBeVisible();
     });
 
     test('editing marks what changed, drops it, or saves it when leaving', async ({ page }) => {
         await addExpense(page, 'Museum', '18');
-        await page.getByRole('button', { name: /Museum/ }).click();
+        await page.getByRole('button', { name: /^Museum/ }).click();
         const sheet = expenseSheet(page);
 
         // A setting changed in its panel: marked on the summary, not saved yet.
@@ -55,18 +55,18 @@ test.describe('Expense list', () => {
         await sheet.locator('header').getByRole('button', { name: 'Close' }).click();
         await question.getByRole('button', { name: 'Save', exact: true }).click();
         await expect(sheet).toBeHidden();
-        await expect(page.getByRole('button', { name: /Museum tickets/ })).toBeVisible();
+        await expect(page.getByRole('button', { name: /^Museum tickets/ })).toBeVisible();
 
         // Saved by mistake: undone from the message.
         await page.locator('[data-toast]').getByRole('button', { name: 'Undo' }).click();
         await expect(page.getByText('Change undone')).toBeVisible();
-        await expect(page.getByRole('button', { name: /Museum tickets/ })).toHaveCount(0);
-        await expect(page.getByRole('button', { name: /Museum/ })).toBeVisible();
+        await expect(page.getByRole('button', { name: /^Museum tickets/ })).toHaveCount(0);
+        await expect(page.getByRole('button', { name: /^Museum/ })).toBeVisible();
     });
 
     test('duplicate opens a filled-in new expense', async ({ page }) => {
         await addExpense(page, 'Breakfast', '12');
-        await page.getByRole('button', { name: /Breakfast/ }).click();
+        await page.getByRole('button', { name: /^Breakfast/ }).click();
         await expenseSheet(page).getByRole('button', { name: 'Duplicate' }).click();
 
         await expect(page).toHaveURL(/\/add\?from=/);
@@ -74,7 +74,7 @@ test.describe('Expense list', () => {
         await expect(page.getByPlaceholder('0.00')).toHaveValue('12');
         await page.getByRole('button', { name: /save/i }).first().click();
 
-        await expect(page.getByRole('button', { name: /Breakfast/ })).toHaveCount(2);
+        await expect(page.getByRole('button', { name: /^Breakfast/ })).toHaveCount(2);
     });
 
     test('a note is kept, and found by the search', async ({ page }) => {
@@ -88,13 +88,13 @@ test.describe('Expense list', () => {
         await expect(sheet.getByText('Deposit, the rest on arrival')).toBeVisible();
         await sheet.getByRole('button', { name: /save/i }).first().click();
         await expect(sheet).toBeHidden();
-        await expect(page.getByRole('button', { name: /Hotel/ })).toBeVisible();
+        await expect(page.getByRole('button', { name: /^Hotel/ })).toBeVisible();
 
         const search = page.getByRole('searchbox', { name: 'Search' });
         await search.fill('arrival');
         await expect(search).toHaveValue('arrival');
-        await expect(page.getByRole('button', { name: /Hotel/ })).toBeVisible();
-        await expect(page.getByText('1 result')).toBeVisible();
+        await expect(page.getByRole('button', { name: /^Hotel/ })).toBeVisible();
+        await expect(page.getByRole('status').filter({ hasText: '1 result' })).toBeVisible();
     });
 
     test('three sorts, a second tap reverses', async ({ page, isMobile }) => {

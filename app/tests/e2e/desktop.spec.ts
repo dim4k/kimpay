@@ -11,7 +11,7 @@ async function addExpense(page: Page, description: string, amount: string) {
     await sheet.getByPlaceholder('0.00').fill(amount);
     await sheet.getByRole('button', { name: /save expense/i }).click();
     await expect(sheet).toBeHidden();
-    await expect(page.getByRole('button', { name: new RegExp(description) })).toBeVisible();
+    await expect(page.getByRole('button', { name: new RegExp(`^${description}`) })).toBeVisible();
 }
 
 test.describe('Computer layout', () => {
@@ -40,15 +40,15 @@ test.describe('Computer layout', () => {
         await addExpense(page, 'Museum', '18');
         await addExpense(page, 'Taxi', '24');
 
-        await page.getByRole('button', { name: /Taxi/ }).click();
+        await page.getByRole('button', { name: /^Taxi/ }).click();
         const sheet = expenseSheet(page);
         await expect(sheet.getByPlaceholder('What was it for?')).toHaveValue('Taxi');
         // The line open is marked in the list.
-        await expect(page.getByRole('button', { name: /Taxi/ })).toHaveAttribute('aria-current', 'true');
-        await expect(page.getByRole('button', { name: /Museum/ })).not.toHaveAttribute('aria-current');
+        await expect(page.getByRole('button', { name: /^Taxi/ })).toHaveAttribute('aria-current', 'true');
+        await expect(page.getByRole('button', { name: /^Museum/ })).not.toHaveAttribute('aria-current');
 
         // Another line: in its place. The arrows go to the next one.
-        await page.getByRole('button', { name: /Museum/ }).click();
+        await page.getByRole('button', { name: /^Museum/ }).click();
         await expect(sheet.getByPlaceholder('What was it for?')).toHaveValue('Museum');
         await sheet.focus();
         await page.keyboard.press('ArrowUp');
@@ -60,9 +60,39 @@ test.describe('Computer layout', () => {
         await expect(page).toHaveURL(/\/k\/[^/]+$/);
     });
 
+    test('closing with the keyboard gives the focus back to what opened', async ({ page }) => {
+        await addExpense(page, 'Museum', '18');
+        const line = page.getByRole('button', { name: /^Museum/ });
+        await line.focus();
+        await page.keyboard.press('Enter');
+        await expect(expenseSheet(page)).toBeVisible();
+        await page.keyboard.press('Escape');
+        await expect(expenseSheet(page)).toBeHidden();
+        await expect(line).toBeFocused();
+
+        const profile = page.getByRole('button', { name: 'Profile' });
+        await profile.focus();
+        await page.keyboard.press('Enter');
+        await expect(page.getByRole('dialog', { name: 'Profile' })).toBeVisible();
+        await page.keyboard.press('Escape');
+        await expect(profile).toBeFocused();
+    });
+
+    test('the one-key shortcuts can be turned off', async ({ page }) => {
+        const help = page.getByRole('dialog', { name: 'Keyboard shortcuts' });
+        await page.keyboard.press('?');
+        await help.getByRole('switch', { name: 'Keyboard shortcuts' }).click();
+        await page.keyboard.press('Escape');
+        await expect(help).toBeHidden();
+        await page.keyboard.press('n');
+        await page.keyboard.press('2');
+        await expect(expenseSheet(page)).toBeHidden();
+        await expect(page).toHaveURL(/\/k\/[^/]+$/);
+    });
+
     test('a new expense opens in a window over the page, not in the panel', async ({ page }) => {
         await addExpense(page, 'Museum', '18');
-        await page.getByRole('button', { name: /Museum/ }).click();
+        await page.getByRole('button', { name: /^Museum/ }).click();
         await expect(page.locator('[role="dialog"]:not(dialog)')).toHaveCount(1);
 
         await page.keyboard.press('n');
@@ -76,9 +106,9 @@ test.describe('Computer layout', () => {
         await addExpense(page, 'Museum', '18');
         await addExpense(page, 'Taxi', '24');
 
-        await page.getByRole('button', { name: /Taxi/ }).click();
+        await page.getByRole('button', { name: /^Taxi/ }).click();
         await expenseSheet(page).getByPlaceholder('What was it for?').fill('Taxi home');
-        await page.getByRole('button', { name: /Museum/ }).click();
+        await page.getByRole('button', { name: /^Museum/ }).click();
         await expect(page.getByRole('dialog', { name: 'Save your changes?' })).toBeVisible();
         await page.getByRole('button', { name: 'Keep editing' }).click();
         await expect(expenseSheet(page).getByPlaceholder('What was it for?')).toHaveValue('Taxi home');
@@ -90,7 +120,7 @@ test.describe('Computer layout', () => {
         await sheet.getByPlaceholder('What was it for?').fill('Coffee');
         await sheet.getByPlaceholder('0.00').fill('3');
         await page.keyboard.press('Control+Enter');
-        await expect(page.getByRole('button', { name: /Coffee/ })).toBeVisible();
+        await expect(page.getByRole('button', { name: /^Coffee/ })).toBeVisible();
         await expect(sheet.getByPlaceholder('What was it for?')).toHaveValue('');
     });
 
@@ -105,7 +135,7 @@ test.describe('Computer layout', () => {
         await page.mouse.click(640, 650);
         await expect(switcher).toBeHidden();
 
-        await page.getByRole('button', { name: 'Menu' }).click();
+        await page.getByRole('button', { name: 'Profile' }).click();
         await expect(page.getByRole('dialog', { name: 'Profile' })).toBeVisible();
         await page.keyboard.press('Escape');
         await expect(page.getByRole('dialog', { name: 'Profile' })).toBeHidden();

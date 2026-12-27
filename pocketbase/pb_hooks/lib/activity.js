@@ -114,8 +114,10 @@ function changedKeys(before, after) {
  * @param {{ id: string, name: string }} actor
  * @param {string} target expense or participant ID
  * @param {object} data
+ * @param {object} [copy] a deleted expense in full (see lib/restore.js): the
+ *   line can then be restored
  */
-function log(app, kimpayId, action, actor, target, data) {
+function log(app, kimpayId, action, actor, target, data, copy) {
     try {
         var record = new Record(app.findCollectionByNameOrId("activities"));
         record.set("kimpay", kimpayId);
@@ -124,6 +126,10 @@ function log(app, kimpayId, action, actor, target, data) {
         record.set("actor_name", String(actor.name || "").slice(0, 64));
         record.set("target", target || "");
         record.set("data", data);
+        if (copy) {
+            record.set("copy", copy);
+            record.set("restorable", true);
+        }
         app.save(record);
     } catch (err) {
         app.logger().warn("activity: not logged", "action", action, "kimpayId", kimpayId, "error", String(err));

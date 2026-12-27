@@ -8,6 +8,7 @@
     import { auth } from '#lib/stores/auth.svelte.js';
     import Notice from '#lib/components/ui/Notice.svelte';
     import FieldError from '#lib/components/ui/FieldError.svelte';
+    import { linkErrorKey } from '#lib/components/auth/linkError.js';
     import { isValidEmail } from '#lib/utils/index.js';
     
     interface Props {
@@ -27,23 +28,26 @@
     let error = $state("");
     let success = $state(false);
 
-
     async function handleSubmit(e: Event) {
         e.preventDefault();
-        if (!email || !isValidEmail(email) || !name) return;
+        if (isLoading || !email.trim() || !name.trim()) return;
+        if (!isValidEmail(email.trim())) {
+            error = $t('error.email.invalid.message');
+            return;
+        }
 
         isLoading = true;
         error = "";
 
         try {
-            await auth.register(email, name, participantId, $locale);
+            await auth.register(email.trim(), name.trim(), participantId, $locale);
             success = true;
             email = "";
             name = "";
         } catch (e) {
             console.error(e);
             // An existing account gets a login link instead (same answer).
-            error = $t('home.recover.error'); // Reuse generic "Unable to send"
+            error = $t(linkErrorKey(e));
         } finally {
             isLoading = false;
         }
@@ -64,7 +68,7 @@
              <Button variant="outline" class="w-full" onclick={onClose}>{$t('common.got_it')}</Button>
         </div>
     {:else}
-        <form onsubmit={handleSubmit} class="space-y-4 pt-1">
+        <form onsubmit={handleSubmit} novalidate class="space-y-4 pt-1">
             <div class="space-y-3">
                 <div class="space-y-2">
                     <Label for="name">{$t('home.create.my_name_label')}</Label>
@@ -72,24 +76,31 @@
                         id="name"
                         placeholder={$t('register.name_placeholder')}
                         bind:value={name}
+                        autocomplete="given-name"
+                        enterkeyhint="next"
                         required
                     />
                 </div>
                 <div class="space-y-2">
-                    <Label for="email">{$t('home.create.email_label')}</Label>
+                    <Label for="email">{$t('register.email_label')}</Label>
                     <Input 
                         id="email"
                         type="email" 
                         placeholder={$t('register.email_placeholder')}
                         bind:value={email}
+                        autocomplete="email"
+                        enterkeyhint="done"
+                        oninput={() => error = ""}
+                        aria-invalid={!!error}
+                        aria-describedby={error ? 'register-error' : undefined}
                         required
                     />
                 </div>
 
-                <FieldError message={error} />
+                <FieldError id="register-error" message={error} />
             </div>
 
-            <Button type="submit" class="w-full" loading={isLoading} disabled={!email || !name}>
+            <Button type="submit" class="w-full" loading={isLoading} disabled={!email.trim() || !name.trim()}>
                 {$t('register.button')}
             </Button>
         </form>

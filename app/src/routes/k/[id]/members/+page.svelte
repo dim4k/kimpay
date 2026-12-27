@@ -7,7 +7,8 @@
   import { profileMenu } from '#lib/stores/profileMenu.svelte.js';
   import { toasts } from '#lib/stores/toasts.svelte.js';
   import { getErrorMessage } from '#lib/utils/errors.js';
-  import { defaultSharesOf, hasJoined, personalInviteLink } from '#lib/utils/members.js';
+  import { defaultSharesOf, hasJoined, pasteNames, personalInviteLink, splitNames } from '#lib/utils/members.js';
+  import { findSimilarName } from '#lib/utils/names.js';
   import { NAME_MAX_LENGTH } from '#lib/constants.js';
   import { DEFAULT_CURRENCY } from '#lib/services/currency.js';
   import type { Transaction } from '#lib/balance.js';
@@ -15,6 +16,7 @@
   import { Button } from '#lib/components/ui/button/index.js';
   import { Input } from '#lib/components/ui/input/index.js';
   import Avatar from '#lib/components/ui/Avatar.svelte';
+  import FieldError from '#lib/components/ui/FieldError.svelte';
   import Badge from '#lib/components/ui/Badge.svelte';
   import ListGroup from '#lib/components/ui/ListGroup.svelte';
   import ListSkeleton from '#lib/components/ui/ListSkeleton.svelte';
@@ -22,6 +24,7 @@
   import GroupLinkCard from '#lib/components/members/GroupLinkCard.svelte';
   import InviteSheet from '#lib/components/members/InviteSheet.svelte';
   import MemberSheet from '#lib/components/members/MemberSheet.svelte';
+  import { recordPayment } from '#lib/components/balance/paidBack.svelte.js';
   import SettleSheet from '#lib/components/balance/SettleSheet.svelte';
   import { layout } from '#lib/stores/layout.svelte.js';
 
@@ -71,34 +74,72 @@
       return ids;
   });
 
-  let newParticipantName = $state("");
+  // One name, or several at once ("Léa, Tom").
+  let newNames = $state("");
+  let addError = $state("");
+  // Someone of that name is there already: said, never refused (two people
+  // may share a first name).
+  let alreadyHere = $derived([
+      ...new Set(splitNames(newNames).flatMap((name) => findSimilarName(name, participants)?.name ?? [])),
+  ]);
+
   // The member whose sheet is open.
   let openedId = $state<string | null>(null);
   let opened = $derived(participants.find((p) => p.id === openedId) ?? null);
+  let memberSheet = $state<MemberSheet>();
 
-  // Shown at once (optimistic): the field is free for the next name right
-  // away, and gets the name back if it could not be added.
-  async function handleAddParticipant() {
-      const name = newParticipantName.trim();
-      if (!name) return;
-      newParticipantName = "";
-      try {
-          const added = await activeKimpay.addParticipant(name);
-          // Next step: sending them their own link.
-          toasts.add($t('members.added', { name }), 'success', 7000, {
-              label: $t('members.send_link'),
-              run: () => invite(added),
-          });
-      } catch (e) {
-          console.error(e);
-          if (!newParticipantName) newParticipantName = name;
-          toasts.error(getErrorMessage(e, $t));
+  // Beside the list (computers), another member takes the place of the one
+  // open: asked first if their name is being changed.
+  function openMember(id: string) {
+      if (id === openedId || !memberSheet) openedId = id;
+      else memberSheet.leave(() => (openedId = id));
+  }
+
+  // Shown at once (optimistic): the field is free for the next names right
+  // away, and gets back those that could not be added.
+  async function handleAddParticipants() {
+      const names = splitNames(newNames);
+      if (names.length === 0) return;
+      const tooLong = names.find((name) => name.length > NAME_MAX_LENGTH);
+      if (tooLong) {
+          addError = $t('members.name_too_long', { name: tooLong, max: String(NAME_MAX_LENGTH) });
+          return;
+      }
+      newNames = "";
+      addError = "";
+
+      // One after the other: they keep the order they were typed in.
+      const added: Participant[] = [];
+      const failed: string[] = [];
+      let failure: unknown;
+      for (const name of names) {
+          try {
+              added.push(await activeKimpay.addParticipant(name));
+          } catch (e) {
+              console.error(e);
+              failed.push(name);
+              failure = e;
+          }
+      }
+
+      const member = added[0];
+      if (added.length > 1) {
+          toasts.success($t('members.added_many', { count: String(added.length) }));
+      } else if (member) {
+          const message = $t('members.added', { name: member.name });
+          // Next step: sending them their own link (known by the server once online).
+          if (offlineStore.isOffline) toasts.success(message);
+          else toasts.add(message, 'success', 7000, { label: $t('members.send_link'), run: () => invite(member) });
+      }
+      if (failed.length > 0) {
+          if (!newNames) newNames = failed.join(', ');
+          toasts.error(getErrorMessage(failure, $t));
       }
   }
 
   function handleDeleteParticipant(participant: Participant) {
       modals.confirm({
-          title: $t('modal.delete_participant.title'),
+          title: $t('modal.delete_participant.title', { name: participant.name }),
           description: $t('modal.delete_participant.confirm'),
           confirmText: $t('common.delete'),
           variant: 'destructive',
@@ -114,14 +155,10 @@
   let kimpayCurrency = $derived(kimpay?.currency || DEFAULT_CURRENCY);
 
   function label(id: string): string {
-      return id === currentParticipantId ? $t('common.you') : activeKimpay?.participantsById.get(id)?.name || $t('common.unknown');
+      return id === currentParticipantId ? $t('common.you_in_sentence') : activeKimpay?.participantsById.get(id)?.name || $t('common.unknown');
   }
 
   function openSettle(tx: Transaction) {
-      if (offlineStore.isOffline) {
-          toasts.warning($t('balance.reimbursement.offline_unavailable'));
-          return;
-      }
       openedId = null;
       settling = tx;
   }
@@ -137,9 +174,10 @@
 
     <section class="space-y-2 animate-slide-up">
         <SectionLabel
-            title={joinedCount < participants.length
-                ? $t('members.count_joined', { count: String(participants.length), joined: String(joinedCount) })
-                : $t('members.count', { count: String(participants.length) })}
+            title={[
+                $t('members.count', { count: String(participants.length) }),
+                ...(joinedCount < participants.length ? [$t('members.joined_count', { count: String(joinedCount) })] : []),
+            ].join(' · ')}
         />
         {#if isLoading && participants.length === 0}
             <ListSkeleton count={2} />
@@ -158,9 +196,9 @@
                     >
                         <button
                             type="button"
-                            onclick={() => openedId = p.id}
+                            onclick={() => openMember(p.id)}
                             aria-current={layout.wide && openedId === p.id ? 'true' : undefined}
-                            class="flex min-w-0 flex-1 items-center gap-3 self-stretch py-2 pl-4 text-left transition-colors duration-150 hover:bg-muted/60 focus-ring-inset md:aria-[current]:bg-primary-soft/60 {canInvite ? 'rounded-r-control pr-2' : 'pr-4'}"
+                            class="flex min-w-0 flex-1 items-center gap-3 self-stretch py-2 pl-4 text-left transition-colors duration-150 hover:bg-muted/60 focus-ring-inset wide:aria-[current]:bg-primary-soft/60 {canInvite ? 'rounded-r-control pr-2' : 'pr-4'}"
                         >
                             <Avatar name={p.name} record={p} class="h-9 w-9 shrink-0 text-xs {p.inactive ? 'opacity-50' : ''}" />
                             <span class="min-w-0 flex-1">
@@ -193,7 +231,7 @@
                             {/if}
                         </button>
                         {#if canInvite}
-                            <Button size="sm" variant="soft" class="shrink-0" onclick={() => invite(p)} aria-label={$t('members.invite_named', { name: p.name })}>
+                            <Button size="sm" variant="soft" class="shrink-0" onclick={() => invite(p)} aria-label={$t('members.their_link_named', { name: p.name })}>
                                 <Send />
                                 {$t('members.their_link')}
                             </Button>
@@ -201,20 +239,28 @@
                     </div>
                 {/each}
 
-                {#if !offlineStore.isOffline}
-                    <div class="flex items-center gap-2 px-4 py-3">
+                <!-- Offline too: kept here, sent when back online. -->
+                <div class="space-y-2 px-4 py-3">
+                    <div class="flex items-center gap-2">
                         <Input
-                            placeholder={$t('settings.participants.placeholder')}
+                            placeholder={$t('members.names_example')}
                             aria-label={$t('settings.participants.placeholder')}
-                            maxlength={NAME_MAX_LENGTH}
-                            bind:value={newParticipantName}
-                            onkeydown={(e) => e.key === 'Enter' && handleAddParticipant()}
+                            aria-invalid={!!addError}
+                            aria-describedby={addError ? 'add-member-error' : undefined}
+                            bind:value={newNames}
+                            oninput={() => (addError = '')}
+                            onpaste={pasteNames}
+                            onkeydown={(e) => e.key === 'Enter' && handleAddParticipants()}
                         />
-                        <Button size="icon" class="shrink-0" onclick={handleAddParticipant} disabled={!newParticipantName.trim()} aria-label={$t('settings.participants.add')}>
+                        <Button size="icon" class="shrink-0" onclick={handleAddParticipants} disabled={!newNames.trim()} aria-label={$t('settings.participants.add')}>
                             <Plus />
                         </Button>
                     </div>
-                {/if}
+                    {#if alreadyHere.length > 0}
+                        <p class="rounded-control bg-primary-soft px-3 py-2 text-sm" role="status">{$t('members.already_here', { names: alreadyHere.join(', ') })}</p>
+                    {/if}
+                    <FieldError id="add-member-error" message={addError} />
+                </div>
             </ListGroup>
         {/if}
     </section>
@@ -222,6 +268,7 @@
 
 {#if activeKimpay}
     <MemberSheet
+        bind:this={memberSheet}
         participant={opened}
         {activeKimpay}
         used={!!opened && usedIds.has(opened.id)}
@@ -250,7 +297,7 @@
     onClose={() => settling = null}
     onConfirm={async (amount, date) => {
         try {
-            await activeKimpay.recordReimbursement(settling!, $t('balance.reimbursement'), amount, date);
+            await recordPayment(activeKimpay, settling!, amount, date);
         } catch (e) {
             console.error("Failed to record the reimbursement", e);
             toasts.error(getErrorMessage(e, $t));

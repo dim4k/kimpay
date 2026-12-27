@@ -15,6 +15,7 @@
   import { pendingReceipt } from '#lib/stores/pendingReceipt.js';
   import { layout } from '#lib/stores/layout.svelte.js';
   import Modal from '#lib/components/ui/modals/Modal.svelte';
+  import Switch from '#lib/components/ui/Switch.svelte';
   import ModalHeader from '#lib/components/ui/modals/ModalHeader.svelte';
   import { haptic } from '#lib/utils/haptic.js';
   import { installStore } from '#lib/stores/install.svelte.js';
@@ -155,16 +156,24 @@
 
   // The tabs, in the bar of phones and the rail of computers (with their key).
   let tabs = $derived([
-      { href: `/k/${kimpayId}`, icon: Wallet, label: $t('nav.expenses'), isActive: page.url.pathname.endsWith(kimpayId), key: '1', badge: false },
-      { href: `/k/${kimpayId}/balance`, icon: ChartPie, label: $t('nav.balance'), isActive: page.url.pathname.includes('/balance'), key: '2', badge: false },
-      { href: `/k/${kimpayId}/members`, icon: Users, label: $t('nav.members'), isActive: page.url.pathname.includes('/members'), key: '3', badge: isAlone },
-      { href: `/k/${kimpayId}/settings`, icon: Settings, label: $t('nav.settings'), isActive: page.url.pathname.includes('/settings'), key: '4', badge: false },
+      { href: `/k/${kimpayId}`, icon: Wallet, label: $t('nav.expenses'), isActive: page.url.pathname.endsWith(kimpayId), key: '1' },
+      { href: `/k/${kimpayId}/balance`, icon: ChartPie, label: $t('nav.balance'), isActive: page.url.pathname.includes('/balance'), key: '2' },
+      { href: `/k/${kimpayId}/members`, icon: Users, label: $t('nav.members'), isActive: page.url.pathname.includes('/members'), key: '3', badge: isAlone ? $t('members.invite') : undefined },
+      { href: `/k/${kimpayId}/settings`, icon: Settings, label: $t('nav.settings'), isActive: page.url.pathname.includes('/settings'), key: '4' },
   ]);
 
   // Keyboard (computers): N adds, / searches, 1-4 change tabs, the arrows go
   // from one expense to the next, Delete deletes it, ? lists them all. Not
-  // while typing, nor under a dialog.
+  // while typing, nor under a dialog. The single characters (N, /, 1-4, ?) can
+  // be turned off on this device: dictation types them, and so do slips.
   let isHelpOpen = $state(false);
+  const KEYS_OFF = 'kimpay_shortcuts_off';
+  let keysOn = $state(prefs.get(KEYS_OFF) === null);
+
+  function setKeys(on: boolean) {
+      keysOn = on;
+      prefs.set(KEYS_OFF, on ? null : 'true');
+  }
 
   /** The expense lines of the page, in their order. */
   function expenseRows(): HTMLElement[] {
@@ -186,6 +195,7 @@
       if (document.querySelector('dialog:modal')) return;
       const target = e.target as HTMLElement;
       if (target.closest('input, textarea, select, [contenteditable="true"]')) return;
+      if (!keysOn && e.key.length === 1) return;
 
       const tab = /^(?:Digit|Numpad)([1-4])$/.exec(e.code)?.[1];
       if (tab) {
@@ -197,7 +207,7 @@
       // The line focused, else the expense open beside the list (when the
       // focus is on nothing in particular).
       const row = target.parentElement?.dataset.expense ? target : null;
-      const free = target === document.body || target.getAttribute('role') === 'dialog';
+      const free = target === document.body || target.id === 'content' || target.getAttribute('role') === 'dialog';
       const openId = expenseSheet.controls?.expenseId;
       switch (e.key) {
           case 'n':
@@ -276,10 +286,11 @@
 </script>
 
 {#if unavailable}
-<div class="mx-auto w-full max-w-2xl px-4 py-10">
+<div id="content" class="mx-auto w-full max-w-2xl px-4 py-10 outline-hidden">
   <EmptyState
+    level={1}
     title={$t(unavailable === 'not_found' ? 'group.gone.title' : 'group.unreachable.title')}
-    description={$t(unavailable === 'not_found' ? 'group.gone.desc' : 'group.unreachable.desc')}
+    description={$t(unavailable === 'not_found' ? 'group.gone.desc' : offlineStore.serverDown ? 'group.unreachable.server' : 'group.unreachable.desc')}
     class="animate-pop-in"
   >
     {#snippet icon()}
@@ -298,16 +309,48 @@
   </EmptyState>
 </div>
 {:else}
+<!-- Computers: the tabs in a rail on the left (the keys in the tooltips),
+     before the page so that the keyboard gets there first. It scrolls when the
+     window is too low for it. -->
+{#if !isFormRoute}
+<nav class="fixed bottom-0 left-0 top-14 z-panel hidden w-20 flex-col items-center gap-1 overflow-y-auto overscroll-contain border-r bg-card py-4 *:shrink-0 wide:flex" aria-label={$t('nav.menu')}>
+    <a
+        href="/k/{kimpayId}/add"
+        onclick={opensExpenseSheet(kimpayId)}
+        class="group/add mb-3 flex flex-col items-center gap-1 text-xs font-semibold text-primary"
+        title={keysOn ? `${$t('expense.add.title')} (N)` : $t('expense.add.title')}
+        aria-label={$t('expense.add.title')}
+    >
+        <span class="flex h-12 w-12 items-center justify-center rounded-card bg-primary text-primary-foreground shadow-lg shadow-primary/30 transition-transform duration-150 group-hover/add:scale-105 group-active/add:scale-95">
+            <Plus class="h-6 w-6" strokeWidth={2.5} />
+        </span>
+        {$t('nav.add')}
+    </a>
+    {#each tabs as tab (tab.key)}
+        <NavItem href={tab.href} icon={tab.icon} label={tab.label} isActive={tab.isActive} badge={tab.badge} variant="rail" shortcut={keysOn ? tab.key : undefined} />
+    {/each}
+    <button
+        type="button"
+        onclick={() => isHelpOpen = true}
+        class="mt-auto flex h-10 w-10 items-center justify-center rounded-control text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
+        title={keysOn ? `${$t('shortcuts.title')} (?)` : $t('shortcuts.title')}
+        aria-label={$t('shortcuts.title')}
+    >
+        <Keyboard class="h-5 w-5" />
+    </button>
+</nav>
+{/if}
+
 <!-- Phones: room for the tab bar. Computers: room for the rail, and from lg
      for the panel open beside the page. -->
-<div class="flex flex-1 flex-col {isFormRoute ? '' : installStore.bannerVisible ? 'pb-48' : 'pb-24'} {isFormRoute ? '' : installStore.bannerVisible ? 'md:pb-36 md:pl-20' : 'md:pb-10 md:pl-20'} {layout.panels > 0 ? 'lg:pr-[calc(var(--panel-width)-var(--scrollbar-width,0px))]' : ''}">
+<div id="content" class="flex flex-1 flex-col outline-hidden {isFormRoute ? '' : installStore.bannerVisible ? 'pb-48' : 'pb-24'} {isFormRoute ? '' : installStore.bannerVisible ? 'wide:pb-36 wide:pl-20' : 'wide:pb-10 wide:pl-20'} {layout.panels > 0 ? 'lg:pr-[calc(var(--panel-width)-var(--scrollbar-width,0px))]' : ''}">
   {@render children()}
 </div>
 {/if}
 
 {#if !isFormRoute && !unavailable}
-<nav class="fixed bottom-0 left-0 right-0 z-50 border-t bg-card/95 pb-[env(safe-area-inset-bottom)] backdrop-blur-xl md:hidden" aria-label={$t('nav.menu')}>
-    <div class="mx-auto grid h-16 max-w-lg grid-cols-5 items-center">
+<nav class="@container fixed bottom-0 left-0 right-0 z-popover border-t bg-card/95 pb-[env(safe-area-inset-bottom)] backdrop-blur-xl wide:hidden" aria-label={$t('nav.menu')}>
+    <div class="mx-auto grid h-16 max-w-lg grid-cols-5 items-center @max-[22rem]:grid-cols-[1fr_1fr_auto_1fr_1fr]">
         {#each tabs.slice(0, 2) as tab (tab.key)}
             <NavItem href={tab.href} icon={tab.icon} label={tab.label} isActive={tab.isActive} badge={tab.badge} />
         {/each}
@@ -316,7 +359,7 @@
         <a
             href="/k/{kimpayId}/add"
             onclick={(e) => { haptic('light'); opensExpenseSheet(kimpayId)(e); }}
-            class="-mt-6 flex h-13 w-13 items-center justify-center justify-self-center rounded-card bg-primary text-primary-foreground shadow-lg shadow-primary/30 transition-transform duration-150 hover:scale-105 active:scale-95 focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 ring-offset-background"
+            class="-mt-6 flex h-13 w-13 items-center justify-center justify-self-center rounded-card bg-primary text-primary-foreground shadow-lg shadow-primary/30 transition-transform duration-150 hover:scale-105 active:scale-95"
             title={$t('expense.add.title')}
             aria-label={$t('expense.add.title')}
         >
@@ -328,40 +371,12 @@
         {/each}
     </div>
 </nav>
-
-<!-- Computers: the same, in a rail on the left (the keys in the tooltips). -->
-<nav class="fixed bottom-0 left-0 top-14 z-30 hidden w-20 flex-col items-center gap-1 border-r bg-card py-4 md:flex" aria-label={$t('nav.menu')}>
-    <a
-        href="/k/{kimpayId}/add"
-        onclick={opensExpenseSheet(kimpayId)}
-        class="group/add mb-3 flex flex-col items-center gap-1 text-xs font-semibold text-primary"
-        title="{$t('expense.add.title')} (N)"
-        aria-label={$t('expense.add.title')}
-    >
-        <span class="flex h-12 w-12 items-center justify-center rounded-card bg-primary text-primary-foreground shadow-lg shadow-primary/30 transition-transform duration-150 group-hover/add:scale-105 group-active/add:scale-95">
-            <Plus class="h-6 w-6" strokeWidth={2.5} />
-        </span>
-        {$t('nav.add')}
-    </a>
-    {#each tabs as tab (tab.key)}
-        <NavItem href={tab.href} icon={tab.icon} label={tab.label} isActive={tab.isActive} badge={tab.badge} variant="rail" shortcut={tab.key} />
-    {/each}
-    <button
-        type="button"
-        onclick={() => isHelpOpen = true}
-        class="mt-auto flex h-10 w-10 items-center justify-center rounded-control text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
-        title="{$t('shortcuts.title')} (?)"
-        aria-label={$t('shortcuts.title')}
-    >
-        <Keyboard class="h-5 w-5" />
-    </button>
-</nav>
 {/if}
 
 <svelte:window onkeydown={onKeydown} ondragover={onDragOver} ondrop={onDrop} ondragleave={(e) => { if (!e.relatedTarget) isDragging = false; }} />
 
 {#if isDragging}
-    <div class="pointer-events-none fixed inset-0 z-50 flex items-center justify-center bg-primary/10 p-6 backdrop-blur-xs" aria-hidden="true">
+    <div class="pointer-events-none fixed inset-0 z-popover flex items-center justify-center bg-primary/10 p-6 backdrop-blur-xs" aria-hidden="true">
         <div class="flex items-center gap-3 rounded-card border-2 border-dashed border-primary bg-card px-6 py-5 text-base font-semibold text-primary shadow-xl">
             <ScanLine class="h-6 w-6" />
             {$t('shortcuts.drop_receipt')}
@@ -370,24 +385,28 @@
 {/if}
 
 {#snippet key(label: string)}
-    <kbd class="inline-flex h-6 min-w-6 items-center justify-center rounded-md border border-b-2 bg-card px-1.5 font-sans text-xs font-semibold">{label}</kbd>
+    <kbd class="inline-flex h-6 min-w-6 items-center justify-center rounded-bar border border-b-2 bg-card px-1.5 font-sans text-xs font-semibold">{label}</kbd>
 {/snippet}
 
 <Modal isOpen={isHelpOpen} onClose={() => isHelpOpen = false} variant="sheet" label={$t('shortcuts.title')}>
     <ModalHeader title={$t('shortcuts.title')} icon={Keyboard} align="start" onClose={() => isHelpOpen = false} />
+    <div class="flex items-center justify-between gap-4">
+        <span class="text-base font-medium">{$t('shortcuts.title')}</span>
+        <Switch checked={keysOn} label={$t('shortcuts.title')} onchange={setKeys} />
+    </div>
     <dl class="divide-y">
         {#each [
-            { keys: ['N'], label: $t('expense.add.title') },
-            { keys: ['/'], label: $t('shortcuts.search') },
-            { keys: ['1', '2', '3', '4'], label: tabs.map((tab) => tab.label).join(', ') },
+            { keys: ['N'], label: $t('expense.add.title'), char: true },
+            { keys: ['/'], label: $t('shortcuts.search'), char: true },
+            { keys: ['1', '2', '3', '4'], label: tabs.map((tab) => tab.label).join(', '), char: true },
             { keys: ['↑', '↓'], label: $t('shortcuts.move') },
             { keys: [$t('shortcuts.key.enter')], label: $t('shortcuts.open') },
             { keys: [$t('shortcuts.key.delete')], label: $t('shortcuts.delete') },
             { keys: [$t('shortcuts.key.escape')], label: $t('shortcuts.close') },
             { keys: ['Ctrl', $t('shortcuts.key.enter')], label: $t('expense.form.save_and_new') },
-            { keys: ['?'], label: $t('shortcuts.help') },
+            { keys: ['?'], label: $t('shortcuts.help'), char: true },
         ] as row (row.label)}
-            <div class="flex items-center justify-between gap-4 py-2.5">
+            <div class="flex items-center justify-between gap-4 py-2.5 {row.char && !keysOn ? 'opacity-50' : ''}">
                 <dt class="flex shrink-0 gap-1">{#each row.keys as k (k)}{@render key(k)}{/each}</dt>
                 <dd class="text-right text-sm">{row.label}</dd>
             </div>

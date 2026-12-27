@@ -29,7 +29,7 @@
         /** Shows the close button */
         onClose?: (() => void) | undefined;
         /** Icon buttons next to the close button (sheets: align start) */
-        actions?: Snippet;
+        actions?: Snippet | undefined;
     } = $props();
 
     const tones: Record<Tone, string> = {

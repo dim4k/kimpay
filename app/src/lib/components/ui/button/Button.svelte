@@ -4,7 +4,9 @@
 	import { type VariantProps, tv } from "tailwind-variants";
 
 	export const buttonVariants = tv({
-		base: "ring-offset-background focus-visible:ring-ring inline-flex items-center justify-center gap-2 whitespace-nowrap rounded-control text-sm font-semibold transition-[color,background-color,border-color,transform] duration-150 focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-offset-2 disabled:pointer-events-none disabled:opacity-50 [&_svg]:pointer-events-none [&_svg]:size-4 [&_svg]:shrink-0 active:scale-[0.98]",
+		// On one line, except with the text so enlarged that the label is longer
+		// than the whole container: it then wraps, and the button grows.
+		base: "inline-flex h-fit min-w-fit max-w-full items-center justify-center gap-2 rounded-control text-center text-sm font-semibold transition-[color,background-color,border-color,transform] duration-150 disabled:pointer-events-none disabled:opacity-50 [&_svg]:pointer-events-none [&_svg]:size-4 [&_svg]:shrink-0 active:scale-[0.98]",
 		variants: {
 			variant: {
 				default: "bg-primary text-primary-foreground hover:bg-primary/90",
@@ -15,11 +17,13 @@
 				ghost: "text-foreground hover:bg-muted",
 				"ghost-destructive": "text-destructive hover:bg-destructive/10",
 				link: "text-primary underline-offset-4 hover:underline",
+				// A discreet action on a line of its own.
+				"link-block": "w-full text-primary hover:bg-primary-soft",
 			},
 			size: {
-				default: "h-11 px-4",
-				sm: "h-9 px-3",
-				lg: "h-12 px-6 text-base",
+				default: "min-h-11 px-4 py-1.5",
+				sm: "min-h-9 px-3 py-1",
+				lg: "min-h-12 px-6 py-1.5 text-base",
 				icon: "h-11 w-11",
 				"icon-sm": "h-9 w-9",
 			},

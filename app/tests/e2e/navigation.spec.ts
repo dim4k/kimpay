@@ -53,6 +53,16 @@ test.describe('Navigation & UX', () => {
     await expect(page).toHaveURL('/');
   });
 
+  test('A phone lying down keeps its tab bar', async ({ page }) => {
+    // Wide, but too low for the computer layout: the bar stays at the bottom.
+    await page.setViewportSize({ width: 844, height: 390 });
+    const bar = page.getByRole('navigation', { name: 'Menu' });
+    await expect(bar).toHaveCount(1);
+    const box = (await bar.boundingBox())!;
+    expect(box.width).toBeGreaterThan(box.height);
+    expect(box.y).toBeGreaterThan(195);
+  });
+
   test('Tabs do not pile up in the history', async ({ page }) => {
     const tabs = page.getByRole('navigation');
     await tabs.getByRole('link', { name: /balance/i }).click();
@@ -82,7 +92,7 @@ test.describe('Navigation & UX', () => {
     const handle = profile.getByRole('button', { name: 'Close' }).first();
 
     // Dragged down
-    await page.getByRole('button', { name: 'Menu' }).click();
+    await page.getByRole('button', { name: 'Profile' }).click();
     await expect(profile).toBeVisible();
     // hover() waits for the sheet to finish sliding in.
     await handle.hover();
@@ -93,7 +103,7 @@ test.describe('Navigation & UX', () => {
     await expect(profile).toBeHidden();
 
     // Tapped
-    await page.getByRole('button', { name: 'Menu' }).click();
+    await page.getByRole('button', { name: 'Profile' }).click();
     await expect(profile).toBeVisible();
     await handle.click();
     await expect(profile).toBeHidden();

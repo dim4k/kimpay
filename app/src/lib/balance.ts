@@ -47,7 +47,9 @@ export function balanceSign(amount: number): string {
 /**
  * Value of an expense in the Kimpay's currency: converted with the rate
  * frozen at the expense date when known, with today's rate otherwise
- * (expenses created before rates were stored, or offline).
+ * (expenses created before rates were stored, or offline). null when there
+ * is no rate at all: such an expense waits for it, out of every sum (see
+ * awaitingRate).
  *
  * @param rates - Today's exchange rates from getExchangeRates() (base: EUR)
  */
@@ -55,13 +57,18 @@ export function toKimpayAmount(
     expense: Pick<Expense, 'amount' | 'currency' | 'exchange_rate'>,
     kimpayCurrency: string,
     rates: Record<string, number>,
-): number {
+): number | null {
     const currency = expense.currency || DEFAULT_CURRENCY;
     if (currency === kimpayCurrency) return expense.amount;
     if (expense.exchange_rate && expense.exchange_rate > 0) {
         return fromMinor(toMinor(expense.amount * expense.exchange_rate, kimpayCurrency), kimpayCurrency);
     }
     return convert(expense.amount, currency, kimpayCurrency, rates);
+}
+
+/** The expenses left out of totals and balances until their exchange rate is known. */
+export function awaitingRate(expenses: Expense[], kimpayCurrency: string, rates: Record<string, number>): Expense[] {
+    return expenses.filter((e) => toKimpayAmount(e, kimpayCurrency, rates) === null);
 }
 
 /**
@@ -71,7 +78,9 @@ export function toKimpayAmount(
 export function totalSpent(expenses: Expense[], kimpayCurrency: string, rates: Record<string, number>): number {
     const minor = expenses.reduce((sum, e) => {
         if (e.is_reimbursement) return sum;
-        const value = toMinor(toKimpayAmount(e, kimpayCurrency, rates), kimpayCurrency);
+        const converted = toKimpayAmount(e, kimpayCurrency, rates);
+        if (converted === null) return sum;
+        const value = toMinor(converted, kimpayCurrency);
         return sum + (e.is_income ? -value : value);
     }, 0);
     return fromMinor(minor, kimpayCurrency);
@@ -128,7 +137,9 @@ export function shareOf(
     let minor = 0;
     for (const expense of expenses) {
         if (expense.is_reimbursement) continue;
-        const amount = toMinor(toKimpayAmount(expense, kimpayCurrency, rates), kimpayCurrency);
+        const converted = toKimpayAmount(expense, kimpayCurrency, rates);
+        if (converted === null) continue;
+        const amount = toMinor(converted, kimpayCurrency);
         const share = exactShares(amount, splitWeights(expense, ids))[participantId] ?? 0;
         minor += expense.is_income ? -share : share;
     }
@@ -151,7 +162,9 @@ function balancesInMinor(
     ids.forEach((id) => (balances[id] = 0));
 
     for (const expense of expenses) {
-        const amount = toMinor(toKimpayAmount(expense, kimpayCurrency, rates), kimpayCurrency);
+        const converted = toKimpayAmount(expense, kimpayCurrency, rates);
+        if (converted === null) continue;
+        const amount = toMinor(converted, kimpayCurrency);
         const shares = exactShares(amount, splitWeights(expense, ids));
         if (Object.keys(shares).length === 0) continue;
 

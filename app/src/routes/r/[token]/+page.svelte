@@ -6,8 +6,9 @@
     import { t, locale } from '#lib/i18n.js';
     import { fetchReadonlyKimpay, type ReadonlyKimpay } from '#lib/services/readonly.js';
     import { getExchangeRates, formatAmount } from '#lib/services/currency.js';
-    import { calculateBalances, calculateDebts, totalSpent } from '#lib/balance.js';
+    import { awaitingRate, calculateBalances, calculateDebts, totalSpent } from '#lib/balance.js';
     import { DEFAULT_KIMPAY_EMOJI } from '#lib/constants.js';
+    import { isNetworkError } from '#lib/utils/errors.js';
     import { dayLabel, groupByDay } from '#lib/utils/date.js';
     import { expenseRuns } from '#lib/utils/runs.js';
     import ExpenseItem from '#lib/components/expense/ExpenseItem.svelte';
@@ -26,24 +27,42 @@
 
     let data = $state<ReadonlyKimpay | null>(null);
     let rates = $state<Record<string, number>>({});
-    let error = $state<'not_found' | 'generic' | null>(null);
+    let ratesLoading = $state(true);
+    let error = $state<'not_found' | 'network' | 'generic' | null>(null);
+    let isLoading = $state(false);
 
-    onMount(async () => {
+    async function load() {
+        isLoading = true;
         // Today's rates only matter for expenses without a frozen rate.
         getExchangeRates()
             .then((r) => (rates = r))
-            .catch(() => {});
+            .catch(() => {})
+            .finally(() => (ratesLoading = false));
         try {
             data = await fetchReadonlyKimpay(page.params.token ?? '');
+            error = null;
         } catch (e) {
-            error = (e as { status?: number }).status === 404 ? 'not_found' : 'generic';
+            error = (e as { status?: number }).status === 404 ? 'not_found' : isNetworkError(e) ? 'network' : 'generic';
+        } finally {
+            isLoading = false;
         }
-    });
+    }
+
+    onMount(load);
+
+    // What went wrong, said as such.
+    const ERRORS = {
+        not_found: ['readonly.not_found.title', 'readonly.not_found.desc'],
+        network: ['group.unreachable.title', 'group.unreachable.desc'],
+        generic: ['error.generic.title', 'error.generic'],
+    } as const;
 
     let currency = $derived(data?.currency ?? 'EUR');
     let byId = $derived(new Map((data?.participants ?? []).map((p) => [p.id, p])));
     let balances = $derived(data ? calculateBalances(data.expenses, data.participants, currency, rates) : {});
     let transactions = $derived(data ? calculateDebts(data.expenses, data.participants, currency, rates) : []);
+    // Left out of the figures until their exchange rate is known.
+    let awaiting = $derived(data && !ratesLoading ? awaitingRate(data.expenses, currency, rates).length : 0);
     let total = $derived(data ? totalSpent(data.expenses, currency, rates) : 0);
     let ranked = $derived([...(data?.participants ?? [])].sort((a, b) => (balances[b.id] ?? 0) - (balances[a.id] ?? 0)));
 
@@ -70,6 +89,10 @@
     />
 {/snippet}
 
+{#snippet retry()}
+    <Button variant="outline" onclick={load} loading={isLoading}>{$t('common.retry')}</Button>
+{/snippet}
+
 <svelte:head>
     <title>{data ? `${data.name} - Kimpay` : 'Kimpay'}</title>
     <meta name="robots" content="noindex, nofollow" />
@@ -81,8 +104,10 @@
 <div class="mx-auto w-full max-w-2xl space-y-5 px-4 py-4 pb-12 lg:max-w-5xl">
     {#if error}
         <EmptyState
-            title={error === 'not_found' ? $t('readonly.not_found.title') : $t('error.generic.title')}
-            description={error === 'not_found' ? $t('readonly.not_found.desc') : $t('error.generic')}
+            level={1}
+            title={$t(ERRORS[error][0])}
+            description={$t(ERRORS[error][1])}
+            {...(error !== 'not_found' && { action: retry })}
             class="mt-12 animate-pop-in"
         >
             {#snippet icon()}
@@ -103,17 +128,20 @@
         </header>
 
         <BalanceHero label={$t('balance.total_group')} amount={total} {currency}>
-            <span>{data.expenses.length} {$t('expense.list.items')} · {$t('expense.list.people', { count: String(data.participants.length) })}</span>
+            <span>{data.expenses.length} {$t('expense.list.items', { count: String(data.expenses.length) })} · {$t('expense.list.people', { count: String(data.participants.length) })}</span>
         </BalanceHero>
 
         <section class="space-y-2">
             <SectionLabel title={$t('balance.suggested.title')} />
-            {#if transactions.length === 0}
+            {#if awaiting > 0}
+                <p class="px-1 text-sm text-muted-foreground">{$t('rates.awaiting', { count: String(awaiting) })}</p>
+            {/if}
+            {#if transactions.length === 0 && awaiting === 0}
                 <div class="flex items-center gap-3 rounded-card bg-success-soft p-4 text-success">
                     <CircleCheck class="h-5 w-5 shrink-0" />
                     <span class="text-sm font-semibold">{$t('balance.settled.title')}</span>
                 </div>
-            {:else}
+            {:else if transactions.length > 0}
                 <ListGroup>
                     {#each transactions as tx, i (i)}
                         <div class="flex min-h-14 items-center gap-3 px-4 py-3">
@@ -134,7 +162,7 @@
         </section>
       </div>
 
-        <section class="space-y-2 lg:col-start-2 lg:row-span-2 lg:row-start-1">
+        <section class="@container space-y-2 lg:col-start-2 lg:row-span-2 lg:row-start-1">
             <SectionLabel title={$t('nav.expenses')} />
             {#if data.expenses.length === 0}
                 <p class="px-1 text-sm text-muted-foreground">{$t('expense.list.empty.title')}</p>

@@ -39,6 +39,7 @@
     let startY = 0;
     let isSwiping = $state(false);
     let hasTriggeredHaptic = false;
+    // Not a swipe: a scroll, or a zoom, until the fingers are lifted.
     let isVerticalScroll = false;
 
     // Thresholds (lower = easier to trigger)
@@ -63,6 +64,13 @@
         const touch = e.touches[0];
         if (!touch) return;
 
+        // Two fingers: zooming the page, not a swipe.
+        if (e.touches.length > 1) {
+            resetSwipe();
+            isVerticalScroll = true;
+            return;
+        }
+
         const deltaX = touch.clientX - startX;
         const deltaY = touch.clientY - startY;
 
@@ -83,7 +91,8 @@
         }
     }
 
-    function handleTouchEnd() {
+    function handleTouchEnd(e: TouchEvent) {
+        if (e.touches.length > 0) return;
         if (isVerticalScroll) {
             isVerticalScroll = false;
             return;
@@ -109,7 +118,7 @@
 
 <!-- A row of a ListGroup: rounds its own corners so the revealed action
      follows the group's shape. -->
-<div class="relative touch-pan-y overflow-clip first:rounded-t-[inherit] last:rounded-b-[inherit]" {style}>
+<div class="relative touch-pan-y touch-pinch-zoom overflow-clip first:rounded-t-[inherit] last:rounded-b-[inherit]" {style}>
     {#if showAction}
         <div
             class="absolute inset-0 flex items-center justify-end pr-5 {tone === 'danger' ? 'bg-destructive text-destructive-foreground' : 'bg-muted-foreground text-card'}"
@@ -123,7 +132,7 @@
     {/if}
 
     <div
-        class="relative z-10 bg-card will-change-transform"
+        class="relative z-raised bg-card will-change-transform"
         role="group"
         style={contentStyle}
         ontouchstart={handleTouchStart}

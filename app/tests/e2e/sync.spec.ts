@@ -1,5 +1,5 @@
 import { test, expect, type Page } from '@playwright/test';
-import { closeExpenseSheet, createKimpay, dismissInstallPrompt, waitForServiceWorker } from './test-utils';
+import { addsMember, closeExpenseSheet, createKimpay, dismissInstallPrompt, waitForServiceWorker } from './test-utils';
 
 async function openAddExpense(page: Page) {
     await page.getByRole('link', { name: /add expense/i }).click();
@@ -42,8 +42,8 @@ test.describe('Sync between devices', () => {
         await dismissInstallPrompt(page);
         const kimpayUrl = page.url();
         await page.goto(kimpayUrl.replace(/\/?$/, '/members'));
-        await page.getByPlaceholder('Add a name').fill('Bob');
-        await page.getByRole('button', { name: /add/i }).click();
+        await page.getByRole('textbox', { name: 'Add a name' }).fill('Bob');
+        await addsMember(page, page.getByRole('button', { name: /add/i }));
         await expect(page.getByText('Bob', { exact: true })).toBeVisible();
 
         // Mine do not count.
@@ -51,7 +51,7 @@ test.describe('Sync between devices', () => {
         await openAddExpense(page);
         await saveExpense(page, 'My Coffee', '3');
         await page.goto('/');
-        await expect(page.getByText('News Test')).toBeVisible();
+        await expect(page.getByText('News Test', { exact: true })).toBeVisible();
         await expect(page.getByText(/\bnew\b/)).toHaveCount(0);
 
         // Bob adds two from his phone while I am away.
@@ -72,7 +72,7 @@ test.describe('Sync between devices', () => {
         await expect(page.getByText('2 new')).toBeVisible();
 
         // Opening the group marks them as seen.
-        await page.getByText('News Test').click();
+        await page.getByText('News Test', { exact: true }).click();
         await expect(page.getByText('Bob Taxi')).toBeVisible();
         // In the group: the news only (no balance), a dot on each new line.
         const card = page.getByTestId('list-summary');
@@ -93,7 +93,7 @@ test.describe('Sync between devices', () => {
         await expect(dots).toHaveCount(0);
 
         await page.getByRole('link', { name: 'My Kimpays' }).click();
-        await expect(page.getByText('News Test')).toBeVisible();
+        await expect(page.getByText('News Test', { exact: true })).toBeVisible();
         await expect(page.getByText(/\bnew\b/)).toHaveCount(0);
     });
 
@@ -125,6 +125,39 @@ test.describe('Sync between devices', () => {
         await expect(page.getByText('Offline Bread')).toHaveCount(1);
         // The device kept its identity: no "Who are you?".
         await expect(page.getByRole('dialog', { name: 'Who are you?' })).toBeHidden();
+    });
+
+    test('An expense refused once back online stays there, to send again', async ({ page }) => {
+        await createKimpay(page, 'Refused Test', 'Olivia');
+        await dismissInstallPrompt(page);
+
+        // Never reaches the server, then refused by it.
+        const records = '**/api/collections/expenses/records*';
+        let refuse = false;
+        await page.route(records, async (route) => {
+            if (route.request().method() !== 'POST') return route.fallback();
+            if (!refuse) return route.abort('internetdisconnected');
+            await route.fulfill({ status: 400, json: { status: 400, message: 'Refused', data: {} } });
+        });
+        await openAddExpense(page);
+        await saveExpense(page, 'Night Bus', '7');
+        await expect(page.getByText("Saved on this device, sent when you're back online").first()).toBeVisible();
+        refuse = true;
+
+        const line = page.getByTestId('refused-item');
+        await expect(line).toBeVisible({ timeout: 15000 });
+        await expect(line).toContainText('Night Bus');
+        await expect(line).toContainText('7.00');
+
+        // Accepted this time, and there only once.
+        await page.unroute(records);
+        const created = page.waitForResponse((r) =>
+            r.url().includes('/api/collections/expenses/records') && r.request().method() === 'POST');
+        await line.getByRole('button', { name: /try again/i }).click();
+        expect((await created).ok()).toBe(true);
+        await expect(line).toBeHidden();
+        await page.reload();
+        await expect(page.getByText('Night Bus')).toHaveCount(1);
     });
 
     test.describe('with the service worker', () => {

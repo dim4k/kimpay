@@ -1,5 +1,5 @@
 import { test, expect, type Page } from '@playwright/test';
-import { createKimpay, dismissInstallPrompt, expenseSheet, loginWithNewAccount, openProfile, switchIdentity } from './test-utils';
+import { addsMember, createKimpay, dismissInstallPrompt, expenseSheet, loginWithNewAccount, openProfile, switchIdentity } from './test-utils';
 
 /** Group of two: "Payer" (this device) and "Other". */
 async function setupGroup(page: Page, name: string) {
@@ -7,8 +7,8 @@ async function setupGroup(page: Page, name: string) {
     await dismissInstallPrompt(page);
     const base = page.url().replace(/\/$/, '');
     await page.goto(`${base}/members`);
-    await page.getByPlaceholder('Add a name').fill('Other');
-    await page.getByRole('button', { name: /^add$/i }).click();
+    await page.getByRole('textbox', { name: 'Add a name' }).fill('Other');
+    await addsMember(page, page.getByRole('button', { name: /^add$/i }));
     await expect(page.getByText('Other', { exact: true })).toBeVisible();
     return base;
 }
@@ -105,7 +105,7 @@ test.describe('Splits, money received, filters, read-only link', () => {
         await page.getByPlaceholder('Search').fill('TAXI');
         await expect(page.getByText('Taxi ride')).toBeVisible();
         await expect(page.getByText('Dinner')).toBeHidden();
-        await expect(page.getByText('1 result')).toBeVisible();
+        await expect(page.getByRole('status').filter({ hasText: '1 result' })).toBeVisible();
 
         await page.getByRole('button', { name: 'Clear' }).click();
         await expect(page.getByText('Dinner')).toBeVisible();
@@ -114,7 +114,7 @@ test.describe('Splits, money received, filters, read-only link', () => {
         if (isMobile) await page.getByRole('button', { name: 'Filters' }).click();
         await page.getByRole('button', { name: 'Type' }).click();
         await page.getByRole('option', { name: 'Money received' }).click();
-        await expect(page.getByText('No matching expenses.')).toBeVisible();
+        await expect(page.getByRole('status').filter({ hasText: 'No matching expenses.' })).toBeVisible();
     });
 
     test('Payment links need an account, and stay private until shown in a group', async ({ page, request }) => {
@@ -232,7 +232,7 @@ test.describe('Splits, money received, filters, read-only link', () => {
         await expect(page.getByText('Read only')).toBeVisible();
         await expect(page.getByText('Museum')).toBeVisible();
         // The lines open their details, without any action.
-        await page.getByRole('button', { name: /Museum/ }).click();
+        await page.getByRole('button', { name: /^Museum/ }).click();
         await expect(page.getByRole('dialog', { name: 'Museum' }).locator('dt', { hasText: /^Date$/ })).toBeVisible();
         await expect(page.getByRole('button', { name: 'Edit', exact: true })).toHaveCount(0);
         // A summary is for reading: no payment buttons.

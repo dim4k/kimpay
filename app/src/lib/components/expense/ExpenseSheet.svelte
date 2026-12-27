@@ -125,8 +125,9 @@
             <Modal isOpen onClose={close} variant="sheet" panel label={$t('expense.edit.title')}>
                 <ModalHeader title={$t('expense.edit.title')} align="start" onClose={close} />
                 {#if isLoading}
-                    <div class="flex justify-center py-8">
-                        <LoaderCircle class="h-8 w-8 animate-spin text-primary" />
+                    <div class="flex justify-center py-8" role="status">
+                        <LoaderCircle class="h-8 w-8 animate-spin text-primary" aria-hidden="true" />
+                        <span class="sr-only">{$t('expense.loading')}</span>
                     </div>
                 {:else if !leaving}
                     <EmptyState title={$t('expense.not_found')} description={$t('expense.not_found_desc')}>
