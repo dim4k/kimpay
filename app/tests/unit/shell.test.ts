@@ -37,6 +37,10 @@ describe('nginx.conf, the link previews', () => {
         }
     });
 
+    it('keeps the language of the link up to the app shell', () => {
+        expect(conf).toContain('try_files $uri $uri/ /index.html$is_args$args;');
+    });
+
     it('keeps what app.html says as the default', () => {
         for (const name of ['preview_title', 'preview_alt', 'preview_description']) {
             expect(html).toContain(`content="${map(name).default}"`);
