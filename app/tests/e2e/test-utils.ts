@@ -129,6 +129,21 @@ export async function openMagicLink(page: Page, request: APIRequestContext, user
     await expect(page).not.toHaveURL(/[?&]code=/);
 }
 
+/** Replaces the session of this device by one of the same account that ran out. */
+export async function expireSession(page: Page, request: APIRequestContext, userId: string) {
+    const short = await request.post(`${PB_URL}/api/collections/users/impersonate/${userId}`, {
+        headers: await superuserHeaders(request),
+        data: { duration: 1 },
+    });
+    expect(short.ok()).toBe(true);
+    const { token } = await short.json();
+    await new Promise((resolve) => setTimeout(resolve, 2000));
+    await page.evaluate((token) => {
+        const session = JSON.parse(localStorage.getItem('pocketbase_auth')!);
+        localStorage.setItem('pocketbase_auth', JSON.stringify({ ...session, token }));
+    }, token);
+}
+
 async function createLoginCode(request: APIRequestContext, userId: string): Promise<string> {
     // Only the code's hash is stored (see pb_hooks/lib/email.js).
     const code = randomBytes(32).toString('hex');

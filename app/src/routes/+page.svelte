@@ -3,6 +3,7 @@
   import CreateKimpayForm from '#lib/components/home/CreateKimpayForm.svelte';
   import JoinKimpayForm from '#lib/components/home/JoinKimpayForm.svelte';
   import RecentKimpaysList from '#lib/components/home/RecentKimpaysList.svelte';
+  import SessionExpired from '#lib/components/auth/SessionExpired.svelte';
   import MagicLinkForm from '#lib/components/auth/MagicLinkForm.svelte';
   import ListSkeleton from '#lib/components/ui/ListSkeleton.svelte';
   import { recentsStore } from '#lib/stores/recents.svelte.js';
@@ -14,6 +15,7 @@
   import { Plus, QrCode, CloudOff } from '@lucide/svelte';
   import { Button } from '#lib/components/ui/button/index.js';
   import { t } from '#lib/i18n.js';
+  import { onMount } from 'svelte';
 
   type Flow = 'create' | 'join';
 
@@ -42,8 +44,16 @@
   // link or a QR code opens the group by itself).
   let openFlow = $state<Flow | null>(null);
 
+  // Not under "session expired", which already offers to log back in.
+  let showWelcomeBack = $derived(welcomeBack && !auth.expired && !offlineStore.isOffline);
+
   // The newcomer's form (not the "welcome back" login): the brand's light, two columns on larger screens.
-  let isNewcomerForm = $derived(view === 'newcomer' && !(welcomeBack && !offlineStore.isOffline));
+  let isNewcomerForm = $derived(view === 'newcomer' && !showWelcomeBack);
+
+  // Back on this page: what changed on my other devices.
+  onMount(() => {
+      recentsStore.refresh();
+  });
 
   function toggleFlow(flow: Flow) {
       openFlow = openFlow === flow ? null : flow;
@@ -66,6 +76,7 @@
 {/if}
 <!-- Computers: the groups in cards, three by row. -->
 <div class="mx-auto w-full max-w-2xl space-y-6 px-4 py-6 {isNewcomerForm ? 'md:max-w-4xl md:py-14' : view === 'groups' ? 'lg:max-w-5xl' : ''}">
+    {#if !offlineStore.isOffline}<SessionExpired />{/if}
     {#if view === null}
         <!-- Reading the groups saved on this device: their place if it takes
              a while, not a blank page (nothing flashes when it is quick). -->
@@ -104,7 +115,7 @@
                 </div>
             {/if}
         {/if}
-    {:else if welcomeBack && !offlineStore.isOffline}
+    {:else if showWelcomeBack}
         <div class="space-y-5 rounded-card border bg-card p-5 animate-pop-in">
             <div class="space-y-2 text-center">
                 <h1 class="text-2xl font-bold tracking-tight text-balance">{$t('home.welcome_back.title')}</h1>

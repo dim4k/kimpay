@@ -45,8 +45,8 @@
   let kimpay = $derived(activeKimpay?.kimpay);
   let currentParticipantId = $derived(activeKimpay?.myParticipantId ?? null);
   // Deleting needs the group's owner account (set at creation, or claimed
-  // with the creator key of this device), not only the creator's participant.
-  let isCreator = $derived(kimpay?.created_by === currentParticipantId && !!auth.user && kimpay?.owner === auth.user.id);
+  // with the creator key of this device), whatever became of its member.
+  let isOwner = $derived(!!auth.user && kimpay?.owner === auth.user.id);
   // Created from this device without an account: deleting needs one (the
   // server checks the creator's account).
   let isGuestCreator = $derived(!!currentParticipantId && kimpay?.created_by === currentParticipantId && !auth.user);
@@ -330,7 +330,7 @@
                 disabled={offlineStore.isOffline && !!auth.user}
             />
             <ListRow icon={LogOut} tone="danger" title={$t('settings.leave_group')} subtitle={$t('settings.actions.remove_desc')} onclick={requestLeave} disabled={offlineStore.isOffline} />
-            {#if isCreator}
+            {#if isOwner}
                 <ListRow icon={Trash2} tone="danger" title={$t('settings.delete_group')} subtitle={$t('settings.actions.delete_desc')} onclick={requestDelete} disabled={offlineStore.isOffline} />
             {:else if isGuestCreator}
                 <ListRow

@@ -15,7 +15,8 @@
 
     let { buttonTextKey = 'home.recover.button', successCallback }: Props = $props();
 
-    let email = $state("");
+    // Logging back in: the account this device used.
+    let email = $state(auth.expiredEmail ?? "");
     let isLoading = $state(false);
     let error = $state("");
     let success = $state(false);

@@ -121,6 +121,8 @@ export interface RecentKimpay {
     name: string;
     icon?: string;
     created_by?: string;
+    /** Last change in the group, expenses and members included (see touch_kimpay.pb.js) */
+    updated?: string;
 }
 
 // =============================================================================

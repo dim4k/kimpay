@@ -57,19 +57,23 @@
     }
 
     type ExpenseStamp = Pick<Expense, 'id' | 'created' | 'created_by'>;
+    interface Fresh { stamps: ExpenseStamp[]; members: number }
 
     function latest(expenses: ExpenseStamp[]): string | null {
         return expenses.reduce<string | null>((max, e) => (!max || e.created > max ? e.created : max), null);
     }
 
-    /** The group's expenses on the server, reduced to what tells them apart. */
-    async function fetchStamps(id: string): Promise<ExpenseStamp[] | null> {
+    /** The group on the server: its expenses, reduced to what tells them apart, and its size. */
+    async function fetchFresh(id: string): Promise<Fresh | null> {
         try {
             const record = await kimpayService.getWithData(
                 id,
-                'id,expand.expenses_via_kimpay.id,expand.expenses_via_kimpay.created,expand.expenses_via_kimpay.created_by',
+                'id,expand.participants_via_kimpay.id,expand.expenses_via_kimpay.id,expand.expenses_via_kimpay.created,expand.expenses_via_kimpay.created_by',
             );
-            return record.expand?.expenses_via_kimpay ?? [];
+            return {
+                stamps: record.expand?.expenses_via_kimpay ?? [],
+                members: record.expand?.participants_via_kimpay?.length ?? 0,
+            };
         } catch {
             return null;
         }
@@ -105,14 +109,23 @@
                 settled: isAllSettled(data, rates),
             }]));
             if (!online) return;
-            await Promise.all(cached.map(async (data) => {
-                const fresh = await fetchStamps(data.id);
-                const summary = summaries[data.id];
-                if (cancelled || !fresh || !summary) return;
+            const copies = new Map(cached.map((data) => [data.id, data]));
+            await Promise.all(ids.map(async (id) => {
+                const fresh = await fetchFresh(id);
+                if (cancelled || !fresh) return;
+                const lastActivity = latest(fresh.stamps);
+                const data = copies.get(id);
+                const summary = summaries[id];
+                // Never opened on this device: nothing counts as new.
+                if (!data || !summary) {
+                    summaries[id] = { members: fresh.members, news: 0, lastActivity, settled: false };
+                    return;
+                }
                 const seen = new Set((data.expand!.expenses_via_kimpay ?? []).map(e => e.id));
                 const me = data.myParticipantId || null;
-                summary.news = fresh.filter(e => !seen.has(e.id) && e.created_by !== me).length;
-                summary.lastActivity = latest(fresh);
+                summary.members = fresh.members;
+                summary.news = fresh.stamps.filter(e => !seen.has(e.id) && e.created_by !== me).length;
+                summary.lastActivity = lastActivity;
             }));
         })();
         return () => { cancelled = true; };
@@ -253,7 +266,7 @@
 <section class="space-y-3">
     <h1 class="px-1 text-xl font-bold">{$t('my_kimpays.title')}</h1>
 
-    {#if recentsStore.loading && kimpaysToDisplay.length === 0}
+    {#if recentsStore.loading && !recentsStore.refreshing && kimpaysToDisplay.length === 0}
         <ListSkeleton count={2} />
     {:else if kimpaysToDisplay.length === 0}
         <EmptyState description={$t('my_kimpays.empty')} />

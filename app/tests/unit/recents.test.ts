@@ -48,7 +48,7 @@ const pb = {
 };
 vi.mock("#lib/pocketbase.js", () => ({ pb }));
 
-const auth = { user: null as { id: string } | null };
+const auth = { user: null as { id: string } | null, ensureSession: vi.fn() };
 vi.mock("#lib/stores/auth.svelte.js", () => ({ auth }));
 vi.mock("#lib/stores/toasts.svelte.js", () => ({ toasts: { error: vi.fn() } }));
 
@@ -85,6 +85,7 @@ beforeEach(() => {
     vi.stubGlobal("navigator", { onLine: true });
     vi.spyOn(console, "warn").mockImplementation(() => {});
     auth.user = { id: USER };
+    auth.ensureSession.mockResolvedValue(true);
     participants.getFullList.mockResolvedValue([]);
     kimpays.getOne.mockImplementation((id: string) =>
         Promise.resolve({ id, name: `Group ${id}`, created_by: "" }),
@@ -109,6 +110,64 @@ describe("recentsStore with an account", () => {
         await recentsStore.init();
         expect(ids(recentsStore.recentKimpays)).toEqual(["kimpaykept00001"]);
         expect(mockStore).not.toHaveProperty("kimpay_data_kimpayleft00001");
+    });
+
+    it("keeps the groups of an account whose session ran out", async () => {
+        // The server reads it as a guest's: an empty list, no error.
+        cacheGroup("kimpaykept00001", { user: USER });
+        auth.ensureSession.mockImplementation(async () => {
+            auth.user = null;
+            return false;
+        });
+        const { recentsStore } = await load();
+
+        await recentsStore.init();
+        expect(participants.getFullList).not.toHaveBeenCalled();
+        expect(ids(recentsStore.recentKimpays)).toEqual(["kimpaykept00001"]);
+    });
+
+    it("forgets nothing when the session ends during the sync", async () => {
+        cacheGroup("kimpaykept00001", { user: USER });
+        auth.ensureSession.mockResolvedValueOnce(true).mockResolvedValueOnce(false);
+        const { recentsStore } = await load();
+
+        await recentsStore.init();
+        expect(ids(recentsStore.recentKimpays)).toEqual(["kimpaykept00001"]);
+    });
+
+    it("takes the account's identity in a group opened here as someone else", async () => {
+        cacheGroup("kimpaykept00001", { user: "" });
+        participants.getFullList.mockResolvedValue([
+            { id: "paccount0000001", kimpay: "kimpaykept00001", user: USER, expand: { kimpay: { id: "kimpaykept00001", name: "Trip" } } },
+        ]);
+        const { recentsStore } = await load();
+
+        await recentsStore.init();
+        expect((mockStore["kimpay_data_kimpaykept00001"] as Kimpay).myParticipantId).toBe("paccount0000001");
+    });
+
+    it("lists the latest changed first", async () => {
+        const updated: Record<string, string> = { kimpayaaa000001: "2026-01-01 10:00:00.000Z", kimpaybbb000001: "2026-03-01 10:00:00.000Z", kimpayccc000001: "2026-02-01 10:00:00.000Z" };
+        Object.keys(updated).forEach((id) => cacheGroup(id, { user: "" }));
+        kimpays.getOne.mockImplementation((id: string) => Promise.resolve({ id, name: id, updated: updated[id] }));
+        const { recentsStore } = await load();
+
+        await recentsStore.init();
+        expect(recentsStore.recentKimpays.map((k) => k.id)).toEqual(["kimpaybbb000001", "kimpayccc000001", "kimpayaaa000001"]);
+    });
+
+    it("brings in a group created elsewhere when coming back to the app", async () => {
+        const { recentsStore } = await load();
+        await recentsStore.init();
+        participants.getFullList.mockResolvedValue([
+            { id: "paccount0000001", kimpay: "kimpaynew000001", user: USER, expand: { kimpay: { id: "kimpaynew000001", name: "Trip" } } },
+        ]);
+
+        await recentsStore.refresh(); // Too soon
+        expect(recentsStore.recentKimpays).toEqual([]);
+        vi.advanceTimersByTime(15_000);
+        await recentsStore.refresh();
+        expect(ids(recentsStore.recentKimpays)).toEqual(["kimpaynew000001"]);
     });
 
     it("keeps groups only opened by link (identity never linked)", async () => {

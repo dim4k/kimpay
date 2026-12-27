@@ -12,6 +12,7 @@
     import { page, updated } from '$app/state';
     import type { LayoutProps } from './$types';
     import { recentsStore } from '#lib/stores/recents.svelte.js';
+    import { toasts } from '#lib/stores/toasts.svelte.js';
     import { modals } from '#lib/stores/modals.svelte.js';
     import { auth } from '#lib/stores/auth.svelte.js';
     import { storageService } from '#lib/services/storage.js';
@@ -71,13 +72,24 @@
         
         // Single entry point for recents init. Force reload if a data migration
         // just happened so the freshly-migrated Kimpays are picked up.
-        recentsStore.init(migrated);
+        // The session first: the account's list relies on it.
         auth.init();
+        recentsStore.init(migrated);
         
         if ('serviceWorker' in navigator && import.meta.env.PROD) {
             navigator.serviceWorker.register('/service-worker.js');
         }
     });
+
+    // Back to the app: the groups created on my other devices.
+    function onReturn() {
+        if (document.visibilityState === 'visible') recentsStore.refresh();
+    }
+
+    // The home page and the menu say it: elsewhere, a word when it happens.
+    onMount(() => auth.onExpire(() => {
+        if (page.url.pathname !== '/') toasts.warning($t('session.expired.toast'));
+    }));
 
     // Handle Magic Link OTP code
     let handledAuthParam = false;
@@ -122,6 +134,9 @@
         }
     });
 </script>
+
+<svelte:document onvisibilitychange={onReturn} />
+<svelte:window onfocus={onReturn} />
 
 <svelte:head>
 	<link rel="icon" href={favicon} type="image/svg+xml" />

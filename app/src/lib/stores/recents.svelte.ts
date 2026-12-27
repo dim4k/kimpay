@@ -7,9 +7,21 @@ import { auth } from "#lib/stores/auth.svelte.js";
 import { activeKimpayGlobal } from "#lib/stores/activeKimpayGlobal.svelte.js";
 import { isNetworkError } from "#lib/utils/errors.js";
 
+// Coming back to the app: the list is not read again sooner than this.
+const REFRESH_EVERY = 10_000;
+
+// PocketBase writes "2026-01-31 10:00:00Z", the app "2026-01-31T10:00:00Z".
+const stamp = (k: RecentKimpay) => (k.updated ?? "").replace(" ", "T");
+
 class RecentsStore {
-    recentKimpays: RecentKimpay[] = $state([]);
+    private list: RecentKimpay[] = $state([]);
+    /** The latest changed first: the same order on every device. */
+    recentKimpays: RecentKimpay[] = $derived(
+        [...this.list].sort((a, b) => (stamp(a) < stamp(b) ? 1 : stamp(a) > stamp(b) ? -1 : 0)),
+    );
     loading = $state(false);
+    /** The load running only updates a list already shown (see refresh). */
+    refreshing = $state(false);
     initialized = $state(false);
 
     // Loaded without the server (offline, or unreachable): validated and
@@ -17,6 +29,7 @@ class RecentsStore {
     private needsServer = false;
     // A forced reload asked for while one was running: done right after it.
     private reloadQueued = false;
+    private loadedAt = 0;
     private userId = pb.authStore.record?.id ?? null;
 
     constructor() {
@@ -33,6 +46,18 @@ class RecentsStore {
         });
     }
 
+    /** Back to the app or to the home page: what changed on other devices meanwhile. */
+    async refresh() {
+        if (!this.initialized || this.loading || offlineStore.isOffline) return;
+        if (Date.now() - this.loadedAt < REFRESH_EVERY) return;
+        this.refreshing = true;
+        try {
+            await this.init(true);
+        } finally {
+            this.refreshing = false;
+        }
+    }
+
     async init(force = false) {
         if (this.loading) {
             if (force) this.reloadQueued = true;
@@ -47,7 +72,7 @@ class RecentsStore {
             const localIds = await storageService.getRecentKimpayIds();
             
             // Load from cache immediately for fast display
-            if (localIds.length > 0) {
+            if (localIds.length > 0 && !this.refreshing) {
                 await this.loadFromCache(localIds);
             }
 
@@ -76,6 +101,7 @@ class RecentsStore {
             console.error("Failed to load kimpays", e);
         } finally {
             this.loading = false;
+            this.loadedAt = Date.now();
             if (this.reloadQueued) {
                 this.reloadQueued = false;
                 this.init(true);
@@ -88,6 +114,8 @@ class RecentsStore {
      * from another device. Returns false when the server was unreachable.
      */
     private async syncWithAccount(): Promise<boolean> {
+        // An expired session reads as "no Kimpay at all", not as an error.
+        if (!(await auth.ensureSession())) return !auth.user;
         const userId = auth.user!.id;
         let linked: Participant[];
         try {
@@ -103,24 +131,31 @@ class RecentsStore {
         }
 
         try {
+            const linkedIds = new Set(linked.map((p) => p.id));
             for (const participant of linked) {
                 const kimpay = participant.expand?.kimpay;
                 if (!kimpay) continue;
 
                 // Check if we already have this kimpay
-                const existing = this.recentKimpays.find(k => k.id === kimpay.id);
+                const existing = this.list.find(k => k.id === kimpay.id);
                 if (!existing) {
                     // Add to list
                     const recentKimpay: RecentKimpay = {
                         id: kimpay.id,
                         name: kimpay.name,
-                        created_by: kimpay.created_by
+                        created_by: kimpay.created_by,
+                        updated: kimpay.updated,
                     };
                     if (kimpay.icon) recentKimpay.icon = kimpay.icon;
-                    this.recentKimpays = [recentKimpay, ...this.recentKimpays];
-                    
-                    // Save to IndexedDB with participant ID
-                    await storageService.setMyParticipantId(kimpay.id, participant.id);
+                    this.list = [recentKimpay, ...this.list];
+                }
+
+                // This device is who the account is in the group.
+                const mine = await storageService.getMyParticipantId(kimpay.id);
+                if (!mine || !linkedIds.has(mine)) {
+                    const active = activeKimpayGlobal.instance;
+                    if (active?.id === kimpay.id) await active.setMyParticipant(participant.id);
+                    else await storageService.setMyParticipantId(kimpay.id, participant.id);
                 }
             }
 
@@ -128,6 +163,7 @@ class RecentsStore {
             // this account on my last visit, and the account has no participant
             // there anymore (only its owner can unlink it). Groups only opened
             // by link (identity never linked) are kept.
+            const left: string[] = [];
             const linkedKimpays = new Set(linked.map((p) => p.kimpay));
             for (const id of await storageService.getRecentKimpayIds()) {
                 if (linkedKimpays.has(id) || activeKimpayGlobal.instance?.id === id) continue;
@@ -135,7 +171,11 @@ class RecentsStore {
                 const me = cached?.expand?.participants_via_kimpay?.find(
                     (p) => p.id === cached.myParticipantId
                 );
-                if (me?.user === userId) await this.forget(id);
+                if (me?.user === userId) left.push(id);
+            }
+            // Removes local copies: only if the session was still good.
+            if (left.length > 0 && (await auth.ensureSession(0))) {
+                for (const id of left) await this.forget(id);
             }
         } catch (e) {
             console.warn("Could not sync account kimpays", e);
@@ -205,7 +245,7 @@ class RecentsStore {
     }
 
     private subscribeToKimpays() {
-        this.recentKimpays.forEach((item) => this.subscribeTo(item.id));
+        this.list.forEach((item) => this.subscribeTo(item.id));
     }
 
     /** Realtime subscriptions by Kimpay id (at most one per Kimpay). */
@@ -248,12 +288,13 @@ class RecentsStore {
                     id: cached.id,
                     name: cached.name,
                     created_by: cached.created_by,
+                    updated: cached.updated,
                 };
                 if (cached.icon) item.icon = cached.icon;
                 offlineItems.push(item);
             }
         }
-        this.recentKimpays = offlineItems;
+        this.list = offlineItems;
     }
 
     /** Forget a Kimpay on this device (list and local cache). */
@@ -263,14 +304,15 @@ class RecentsStore {
     }
 
     removeRecentKimpay(id: string) {
-        this.recentKimpays = this.recentKimpays.filter((k) => k.id !== id);
+        this.list = this.list.filter((k) => k.id !== id);
         this.unsubscribeFrom(id);
     }
 
     addRecentKimpay(kimpay: RecentKimpay) {
         if (!kimpay || !kimpay.id) return;
-        if (!this.recentKimpays.find((k) => k.id === kimpay.id)) {
-            this.recentKimpays = [kimpay, ...this.recentKimpays];
+        if (!this.list.find((k) => k.id === kimpay.id)) {
+            // Just created: no date yet.
+            this.list = [{ updated: new Date().toISOString(), ...kimpay }, ...this.list];
             if (!offlineStore.isOffline) this.subscribeTo(kimpay.id);
         } else {
             this.updateRecentKimpay(kimpay);
@@ -279,7 +321,7 @@ class RecentsStore {
 
     updateRecentKimpay(kimpay: RecentKimpay) {
         if (!kimpay || !kimpay.id) return;
-        this.recentKimpays = this.recentKimpays.map((k) =>
+        this.list = this.list.map((k) =>
             k.id === kimpay.id ? { ...k, ...kimpay } : k
         );
     }

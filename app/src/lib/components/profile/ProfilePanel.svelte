@@ -4,6 +4,7 @@
     import { page } from '$app/state';
     import { t, locale, LOCALE_NAMES } from '#lib/i18n.js';
     import { theme, type ThemeChoice } from '#lib/theme.js';
+    import SessionExpired from '#lib/components/auth/SessionExpired.svelte';
     import { auth } from '#lib/stores/auth.svelte.js';
     import { activeKimpayGlobal } from '#lib/stores/activeKimpayGlobal.svelte.js';
     import { installStore } from '#lib/stores/install.svelte.js';
@@ -255,7 +256,9 @@
         {/if}
     </div>
 
-    {#if !auth.user}
+    {#if auth.expired}
+        <SessionExpired onLogin={onClose} />
+    {:else if !auth.user}
         <div class="flex gap-2">
             <Button size="sm" class="flex-1" onclick={() => { onClose(); modals.register({}); }}>
                 <UserPlus />

@@ -17,6 +17,10 @@
 // delete it). A guest sends a creator key instead: only its hash is kept, and
 // the device proves with it that it created the group once logged in (see
 // /api/kimpay/{id}/own below).
+//
+// `account` is who the app believes is logged in: with a session that ran
+// out, the group would silently be created as a guest's (missing from the
+// account's other devices). It is refused instead, for the app to say so.
 // =============================================================================
 
 routerAdd("POST", "/api/kimpay/create", (e) => {
@@ -54,6 +58,7 @@ routerAdd("POST", "/api/kimpay/create", (e) => {
     }
 
     const userId = e.auth && e.auth.collection().name === "users" ? e.auth.id : "";
+    if (body.account && body.account !== userId) return e.json(401, { message: "Session expired" });
 
     // Field validation (required name, icon length...) runs on save: a
     // rejected record aborts the whole transaction.

@@ -21,20 +21,7 @@ export async function afterLogin() {
     if (!user) return;
 
     for (const kimpayId of await storageService.getRecentKimpayIds()) {
-        const participantId = await storageService.getMyParticipantId(kimpayId);
-        if (!participantId) continue;
-
-        try {
-            const mine = await participantService.linkToAccount(participantId, kimpayId, user.id);
-            if (mine !== participantId) await useIdentity(kimpayId, mine);
-        } catch (e) {
-            console.error("Failed to link the identity to the account", kimpayId, e);
-        }
-        try {
-            await kimpayService.claimOwnership(kimpayId);
-        } catch (e) {
-            console.error("Failed to claim the group's ownership", kimpayId, e);
-        }
+        await linkGroup(kimpayId);
     }
 
     try {
@@ -45,6 +32,31 @@ export async function afterLogin() {
 
     // The account's groups, with the identities just linked.
     recentsStore.init(true);
+}
+
+/**
+ * A group on this device, with the account logged in: the device's identity
+ * goes to the account (or the device takes the account's one), and so does
+ * the group if it was created here. Both, so the owner is always a member.
+ */
+export async function linkGroup(kimpayId: string) {
+    const user = auth.user;
+    if (!user || !(await auth.ensureSession())) return;
+
+    try {
+        const participantId = await storageService.getMyParticipantId(kimpayId);
+        const mine = await participantService.linkToAccount(participantId ?? "", kimpayId, user.id);
+        // Unless another name was picked meanwhile.
+        const unchanged = (await storageService.getMyParticipantId(kimpayId)) === participantId;
+        if (mine && mine !== participantId && unchanged) await useIdentity(kimpayId, mine);
+    } catch (e) {
+        console.error("Failed to link the identity to the account", kimpayId, e);
+    }
+    try {
+        await kimpayService.claimOwnership(kimpayId);
+    } catch (e) {
+        console.error("Failed to claim the group's ownership", kimpayId, e);
+    }
 }
 
 async function useIdentity(kimpayId: string, participantId: string) {

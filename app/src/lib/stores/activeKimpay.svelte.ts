@@ -286,6 +286,7 @@ export class ActiveKimpay {
                 id: fresh.id,
                 name: fresh.name,
                 created_by: fresh.created_by,
+                updated: fresh.updated,
                 ...(fresh.icon && { icon: fresh.icon }),
             });
         } catch (e) {

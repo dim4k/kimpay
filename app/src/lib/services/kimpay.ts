@@ -3,6 +3,7 @@ import { offlineStore, QUEUED } from "#lib/stores/offline.svelte.js";
 import { storageService } from "#lib/services/storage.js";
 import { generatePocketBaseId, generateUUID } from "#lib/utils/index.js";
 import { DEFAULT_CURRENCY } from "#lib/services/currency.js";
+import { auth } from "#lib/stores/auth.svelte.js";
 import { type Kimpay, type Participant, asKimpay } from "#lib/types.js";
 
 /** Body of POST /api/kimpay/create (see pb_hooks/kimpay.pb.js). */
@@ -14,6 +15,8 @@ interface NewKimpay {
     invite_token: string;
     /** Creator key: proves later that this device created the group (only its hash is stored) */
     owner_key: string;
+    /** Who is logged in: refused (401) if the server does not agree */
+    account?: string;
     creator: { id: string; name: string };
     participants: { id: string; name: string }[];
 }
@@ -89,6 +92,7 @@ export const kimpayService = {
             currency,
             invite_token: generateUUID(),
             owner_key: generateUUID(),
+            ...(auth.user && { account: auth.user.id }),
             creator: { id: generatePocketBaseId(), name: creatorName },
             participants: otherParticipants.map((pName) => ({
                 id: generatePocketBaseId(),
@@ -105,7 +109,14 @@ export const kimpayService = {
                     requestKey: null,
                 }),
             { type: "CREATE_KIMPAY", payload: { ...data }, kimpayId: data.id, id: data.id }
-        );
+        ).catch(async (e) => {
+            // Refused, nothing was created: the account's session ran out.
+            if ((e as { status?: number }).status === 401) {
+                await storageService.removeOwnerKey(data.id);
+                auth.expire();
+            }
+            throw e;
+        });
         if (result === QUEUED) await cacheOfflineKimpay(data);
 
         return { id: data.id, creatorId: data.creator.id };

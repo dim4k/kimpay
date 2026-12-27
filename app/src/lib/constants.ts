@@ -112,6 +112,8 @@ export const STORAGE_KEYS = {
     ARCHIVED_KIMPAYS: 'kimpay_archived',
     /** An account was logged in on this device: the empty home offers to log back in (localStorage) */
     HAD_ACCOUNT: 'kimpay_had_account',
+    /** Email of the account whose session ran out here, until logged in again (localStorage) */
+    SESSION_EXPIRED: 'kimpay_session_expired',
     /** Times the "swipe a group" hint was shown (localStorage) */
     SWIPE_HINT_SHOWN: 'kimpay_swipe_hint_shown',
     /** Visits where the expense list explained its swipe (left: delete) */

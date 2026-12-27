@@ -242,6 +242,12 @@ export const fr: Record<TranslationKey, string> = {
     "install.prompt.button": "Installer",
     "error.email.invalid.message": "Veuillez entrer une adresse email valide",
     "auth.logout": "Se déconnecter",
+    "session.expired.title": "Session expirée",
+    "session.expired.desc": "Reconnectez-vous pour retrouver vos Kimpays sur tous vos appareils.",
+    "session.expired.login": "Se reconnecter",
+    "session.expired.guest": "Continuer sans compte",
+    "session.expired.create_blocked": "Reconnectez-vous d'abord, ou continuez sans compte.",
+    "session.expired.toast": "Votre session a expiré : reconnectez-vous depuis le menu.",
     "auth.magic_link_error_title": "Lien invalide ou expiré",
     "auth.magic_link_error_desc":
         "Ce lien n'est plus valide. Veuillez en demander un nouveau.",

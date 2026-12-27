@@ -358,7 +358,18 @@ class OfflineStore {
             await pb.collection("participants").update(targetId, updateData, options);
         } else if (action.type === "CREATE_KIMPAY") {
             if (payload.creator) {
-                await pb.send("/api/kimpay/create", { method: "POST", body: payload, ...options });
+                const create = (body: Record<string, unknown>, headers = {}) =>
+                    pb.send("/api/kimpay/create", { method: "POST", body, headers, ...options });
+                try {
+                    await create(payload);
+                } catch (e) {
+                    // The session ran out since: created as a guest rather
+                    // than lost. The creator key kept on this device gives it
+                    // to the account on the next login.
+                    if ((e as { status?: number }).status !== 401) throw e;
+                    const { account: _account, ...guest } = payload;
+                    await create(guest, { Authorization: "" });
+                }
             } else {
                 // Legacy queue: participants and created_by follow as actions.
                 await pb.collection("kimpays").create(payload, options);

@@ -91,6 +91,14 @@
 
         isLoading = true;
         try {
+            // Logged in, as far as this device knows: with a session that ran
+            // out, the group would be missing from the account.
+            if (auth.user) await auth.ensureSession();
+            if (auth.expired) {
+                haptic('error');
+                return;
+            }
+
             const { id: kimpayId, creatorId } = await kimpayService.create(
                 kimpayName,
                 kimpayIcon,
@@ -105,7 +113,7 @@
                 id: kimpayId,
                 name: kimpayName,
                 icon: kimpayIcon,
-                created_by: creatorId
+                created_by: creatorId,
             });
 
             haptic('success');
@@ -137,6 +145,7 @@
         } catch (e: unknown) {
             console.error("Kimpay Creation Error:", e);
             haptic('error');
+            if (auth.expired) return; // Said under the button
             toasts.error(getErrorMessage(e, $t));
         } finally {
             isLoading = false;
@@ -227,7 +236,7 @@
             {isLoading ? $t('home.create.loading') : $t('home.create.button')}
         </Button>
         <p id="create-missing" class="min-h-5 text-center text-sm text-muted-foreground" aria-live="polite">
-            {#if missing}{$t('expense.form.missing', { fields: missing })}{/if}
+            {#if auth.expired}{$t('session.expired.create_blocked')}{:else if missing}{$t('expense.form.missing', { fields: missing })}{/if}
         </p>
     </div>
 </div>

@@ -14,6 +14,11 @@ class ArchiveStore {
     /** The account's list once it has one, this device's otherwise. */
     ids = $derived<string[]>(Array.isArray(auth.user?.archived_kimpays) ? auth.user!.archived_kimpays! : this.local);
 
+    constructor() {
+        // The session ran out: this device keeps the account's list.
+        auth.onExpire(() => this.keepOnDevice());
+    }
+
     has(id: string): boolean {
         return this.ids.includes(id);
     }

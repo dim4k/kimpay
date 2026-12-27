@@ -238,6 +238,12 @@ export const en = {
     "install.prompt.button": "Install",
     "error.email.invalid.message": "Please enter a valid email address",
     "auth.logout": "Log out",
+    "session.expired.title": "Session expired",
+    "session.expired.desc": "Log in again to find your Kimpays on all your devices.",
+    "session.expired.login": "Log in again",
+    "session.expired.guest": "Continue without an account",
+    "session.expired.create_blocked": "Log in again first, or continue without an account.",
+    "session.expired.toast": "Your session has expired: log in again from the menu.",
     "auth.magic_link_error_title": "Invalid link",
     "auth.magic_link_error_desc":
         "This link is invalid or has expired. Please request a new one.",

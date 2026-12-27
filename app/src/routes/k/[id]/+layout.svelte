@@ -22,7 +22,7 @@
   import { setRequestActor } from '#lib/pocketbase.js';
   import { auth } from '#lib/stores/auth.svelte.js';
   import { offlineStore } from '#lib/stores/offline.svelte.js';
-  import { kimpayService } from '#lib/services/kimpay.js';
+  import { linkGroup } from '#lib/services/session.js';
   import { recentsStore } from '#lib/stores/recents.svelte.js';
   import { storageService } from '#lib/services/storage.js';
   import { prefs } from '#lib/utils/prefs.js';
@@ -112,15 +112,18 @@
       replaceState(url, page.state);
   });
 
-  // Created on this device as a guest, opened logged in: the account becomes
-  // the group's owner (allowed to delete it).
+  // Opened logged in: my name here goes to the account (it finds the group on
+  // its other devices), which becomes the owner if the group was created here.
+  let userId = $derived(auth.user?.id);
   let groupLoaded = $derived(!!activeKimpay?.kimpay);
   $effect(() => {
       const id = activeKimpay?.id;
-      if (!auth.user || !id || !groupLoaded || offlineStore.isOffline) return;
-      kimpayService.claimOwnership(id).catch((e) =>
-          console.warn("Could not claim the group's ownership", e),
-      );
+      if (!userId || !id || !groupLoaded || offlineStore.isOffline) return;
+      const hadIdentity = untrack(() => !!activeKimpay?.myParticipantId);
+      untrack(() => linkGroup(id)).then(() => {
+          // "Who are you?" was asked, and the account knew.
+          if (!hadIdentity && activeKimpay?.id === id && activeKimpayGlobal.myParticipant) modals.closeIdentity();
+      });
   });
 
   // A wrong link, a deleted group, or no connection and nothing kept here:

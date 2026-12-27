@@ -292,3 +292,19 @@ describe("offlineStore.write", () => {
         await expect(offlineStore.write(vi.fn(), null)).rejects.toMatchObject({ status: 0 });
     });
 });
+
+describe("a group created offline, whose session ran out since", () => {
+    it("is created as a guest's, not lost", async () => {
+        const payload = { id: "kimpay000000001", account: "user00000000001", owner_key: "key", creator: { id: "p1" } };
+        setQueue([action("kimpay000000001", "CREATE_KIMPAY", payload)]);
+        pb.send.mockRejectedValueOnce(httpError(401)).mockResolvedValueOnce({});
+
+        expect(await offlineStore.processPendingQueue()).toBe(true);
+        expect(pb.send).toHaveBeenCalledTimes(2);
+        const retried = pb.send.mock.calls[1]![1];
+        expect(retried.headers).toEqual({ Authorization: "" });
+        expect(retried.body).toMatchObject({ owner_key: "key" });
+        expect(retried.body).not.toHaveProperty("account");
+        expect(queue()).toEqual([]);
+    });
+});
