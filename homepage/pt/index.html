@@ -1,0 +1,555 @@
+<!DOCTYPE html>
+<!-- Written by build.mjs from ../index.html: do not edit. -->
+<html lang="pt-BR" class="no-js">
+<head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <!-- build:head -->
+    <title>Kimpay - Divida as despesas com amigos</title>
+    <meta name="description" content="Crie um grupo em dez segundos, adicione as despesas e o Kimpay calcula quem deve a quem, até o último centavo. Grátis, sem conta." />
+    <link rel="canonical" href="https://kimpay.io/pt/" />
+    <link rel="alternate" hreflang="en" href="https://kimpay.io/" />
+    <link rel="alternate" hreflang="fr" href="https://kimpay.io/fr/" />
+    <link rel="alternate" hreflang="de" href="https://kimpay.io/de/" />
+    <link rel="alternate" hreflang="es" href="https://kimpay.io/es/" />
+    <link rel="alternate" hreflang="pt" href="https://kimpay.io/pt/" />
+    <link rel="alternate" hreflang="x-default" href="https://kimpay.io/" />
+    <meta property="og:type" content="website" />
+    <meta property="og:site_name" content="Kimpay" />
+    <meta property="og:url" content="https://kimpay.io/pt/" />
+    <meta property="og:title" content="Kimpay - Divida as despesas com amigos" />
+    <meta property="og:description" content="Crie um grupo em dez segundos, adicione as despesas e o Kimpay calcula quem deve a quem, até o último centavo. Grátis, sem conta." />
+    <meta property="og:locale" content="pt_BR" />
+    <meta property="og:locale:alternate" content="en_GB" />
+    <meta property="og:locale:alternate" content="fr_FR" />
+    <meta property="og:locale:alternate" content="de_DE" />
+    <meta property="og:locale:alternate" content="es_ES" />
+    <meta property="og:image" content="https://kimpay.io/assets/img/og-image.jpg" />
+    <meta property="og:image:width" content="1200" />
+    <meta property="og:image:height" content="630" />
+    <meta name="twitter:card" content="summary_large_image" />
+    <script type="application/ld+json">
+    {
+        "@context": "https://schema.org",
+        "@graph": [
+            {
+                "@type": "WebSite",
+                "name": "Kimpay",
+                "url": "https://kimpay.io/",
+                "publisher": {
+                    "@id": "https://kimpay.io/#organization"
+                }
+            },
+            {
+                "@type": "Organization",
+                "@id": "https://kimpay.io/#organization",
+                "name": "Kimpay",
+                "url": "https://kimpay.io/",
+                "logo": "https://kimpay.io/assets/img/logo.png"
+            },
+            {
+                "@type": "WebApplication",
+                "name": "Kimpay",
+                "url": "https://kimpay.io/pt/",
+                "inLanguage": "pt-BR",
+                "image": "https://kimpay.io/assets/img/logo.png",
+                "description": "Crie um grupo em dez segundos, adicione as despesas e o Kimpay calcula quem deve a quem, até o último centavo. Grátis, sem conta.",
+                "applicationCategory": "FinanceApplication",
+                "operatingSystem": "Any",
+                "author": {
+                    "@id": "https://kimpay.io/#organization"
+                },
+                "offers": {
+                    "@type": "Offer",
+                    "price": "0",
+                    "priceCurrency": "EUR"
+                },
+                "featureList": [
+                    "Escanear um recibo",
+                    "9 moedas",
+                    "Link somente leitura",
+                    "Funciona offline",
+                    "5 idiomas"
+                ]
+            }
+        ]
+    }
+    </script>
+    <!-- /build:head -->
+    <meta name="theme-color" content="#F6F7FB" media="(prefers-color-scheme: light)" />
+    <meta name="theme-color" content="#020617" media="(prefers-color-scheme: dark)" />
+    <meta name="color-scheme" content="light dark" />
+
+    <link rel="icon" type="image/svg+xml" href="../assets/img/favicon.svg?v=1df62169" />
+    <link rel="apple-touch-icon" href="../assets/img/apple-touch-icon.png?v=f100181d" />
+    <link rel="preload" href="../assets/fonts/Outfit.woff2" as="font" type="font/woff2" crossorigin />
+    <link rel="stylesheet" href="../css/style.css?v=7ccc6806" />
+
+    <!-- Lets the CSS hide reveal-on-scroll content only when the script can show it again -->
+    <script>document.documentElement.classList.replace("no-js", "js");</script>
+    <script src="../js/main.js?v=7f3978f0" defer></script>
+</head>
+<body>
+    <a class="skip-link" href="#main" data-i18n="nav.skip">Ir para o conteúdo</a>
+
+    <header class="site-header">
+        <div class="container header-inner">
+            <a href="#top" class="logo" aria-label="Kimpay">
+                <picture>
+                    <source srcset="../assets/img/logo-light.svg?v=0d44e2e8" media="(prefers-color-scheme: dark)" />
+                    <img src="../assets/img/logo.svg?v=4060cb3c" alt="" width="28" height="28" />
+                </picture>
+                <span>Kimpay</span>
+            </a>
+            <nav class="nav" data-i18n-aria="nav.sections" aria-label="Seções">
+                <a href="#features" data-i18n="nav.features">Recursos</a>
+                <a href="#how" data-i18n="nav.how">Como funciona</a>
+                <a href="#faq" data-i18n="nav.faq">FAQ</a>
+            </nav>
+            <div class="header-actions">
+                <div class="lang">
+                    <button id="lang-toggle" class="lang-btn" type="button" aria-haspopup="true" aria-expanded="false" aria-controls="lang-menu" data-i18n-aria="nav.language" aria-label="Idioma: PT">
+                        <span class="lang-code">PT</span>
+                        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg>
+                    </button>
+                    <ul id="lang-menu" class="lang-menu" hidden>
+                        <li><a data-lang="en" href="../" lang="en" hreflang="en">English</a></li>
+                        <li><a data-lang="fr" href="../fr/" lang="fr" hreflang="fr">Français</a></li>
+                        <li><a data-lang="de" href="../de/" lang="de" hreflang="de">Deutsch</a></li>
+                        <li><a data-lang="es" href="../es/" lang="es" hreflang="es">Español</a></li>
+                        <li><a data-lang="pt" href="../pt/" lang="pt" hreflang="pt" aria-current="true">Português</a></li>
+                    </ul>
+                </div>
+                <a href="https://app.kimpay.io" class="btn btn-sm btn-ink" data-i18n-aria="nav.launch" aria-label="Abrir o app">
+                    <span data-i18n="nav.launch">Abrir o app</span>
+                    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12h14"/><path d="m12 5 7 7-7 7"/></svg>
+                </a>
+            </div>
+        </div>
+        <!-- Mobile only: where am I in the page, once past the hero -->
+        <div class="subnav-wrap">
+            <nav class="subnav container" data-i18n-aria="nav.sections" aria-label="Seções">
+                <a href="#how" data-i18n="nav.how">Como funciona</a>
+                <a href="#features" data-i18n="nav.features">Recursos</a>
+                <a href="#faq" data-i18n="nav.faq">FAQ</a>
+            </nav>
+            <span class="progress" aria-hidden="true"></span>
+        </div>
+    </header>
+
+    <main id="main">
+        <!-- Hero -->
+        <section id="top" class="hero">
+            <div class="container hero-grid">
+                <div class="hero-copy">
+                    <p class="badge hide-mobile">
+                        <span class="badge-tag" data-i18n="hero.badge.tag">Novo</span>
+                        <span data-i18n="hero.badge">Pague suas dívidas com um toque pelo PayPal e Revolut</span>
+                    </p>
+                    <h1>
+                        <span data-i18n="hero.title.1">Divida as despesas,</span>
+                        <span class="accent" data-i18n="hero.title.2">não as amizades.</span>
+                    </h1>
+                    <p class="lead" data-i18n="hero.subtitle">Crie um grupo em dez segundos, adicione as despesas e o Kimpay calcula quem deve a quem. Até o último centavo, sem criar conta.</p>
+                    <div class="actions">
+                        <a href="https://app.kimpay.io" class="btn btn-lg btn-primary">
+                            <span data-i18n="hero.cta.start">Criar um grupo</span>
+                            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12h14"/><path d="m12 5 7 7-7 7"/></svg>
+                        </a>
+                        <a href="#how" class="btn btn-lg btn-ghost hide-mobile" data-i18n="hero.cta.how">Ver como funciona</a>
+                    </div>
+                    <ul class="checks">
+                        <li><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 6 9 17l-5-5"/></svg><span data-i18n="hero.check.account">Sem conta</span></li>
+                        <li><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 6 9 17l-5-5"/></svg><span data-i18n="hero.check.ads">Sem anúncios nem rastreamento</span></li>
+                        <li><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 6 9 17l-5-5"/></svg><span data-i18n="hero.check.offline">Instalável, funciona offline</span></li>
+                    </ul>
+                </div>
+
+                <!-- Live demo: the app at work, played step by step by main.js -->
+                <div class="demo" id="demo" data-step="0">
+                    <div class="demo-steps">
+                        <button type="button" data-step="0" aria-pressed="true" data-i18n="demo.step.0">O grupo</button>
+                        <button type="button" data-step="1" aria-pressed="false" data-i18n="demo.step.1">Nova despesa</button>
+                        <button type="button" data-step="2" aria-pressed="false" data-i18n="demo.step.2">Quem deve a quem</button>
+                        <button type="button" data-step="3" aria-pressed="false" data-i18n="demo.step.3">Acertado</button>
+                    </div>
+                    <p class="demo-caption" aria-hidden="true"></p>
+
+                    <div class="demo-card" aria-hidden="true">
+                        <div class="demo-head">
+                            <span class="emoji-tile">🏖️</span>
+                            <div class="demo-group">
+                                <strong data-i18n="demo.group">Fim de semana em Biarritz</strong>
+                                <span data-i18n="demo.members">4 membros · EUR</span>
+                            </div>
+                            <div class="demo-total">
+                                <span data-i18n="demo.total">Total</span>
+                                <strong class="num" data-total-a="116.40" data-total-b="155.00"></strong>
+                            </div>
+                        </div>
+
+                        <div>
+                            <p class="demo-label" data-i18n="demo.expenses">Despesas</p>
+                            <div class="collapse demo-new">
+                                <div>
+                                    <div class="expense is-new">
+                                        <span class="emoji-tile sm">🛒</span>
+                                        <span class="expense-text">
+                                            <strong data-i18n="demo.expense.groceries">Compras</strong>
+                                            <span><span data-i18n="demo.paid_by">Pago por</span> Inès · <time data-date="2026-10-12"></time></span>
+                                        </span>
+                                        <strong class="num" data-money="38.60"></strong>
+                                    </div>
+                                </div>
+                            </div>
+                            <div class="expense">
+                                <span class="emoji-tile sm">⛽</span>
+                                <span class="expense-text">
+                                    <strong data-i18n="demo.expense.fuel">Combustível</strong>
+                                    <span><span data-i18n="demo.paid_by">Pago por</span> Tom · <time data-date="2026-10-11"></time></span>
+                                </span>
+                                <strong class="num" data-money="52.40"></strong>
+                            </div>
+                            <div class="expense">
+                                <span class="emoji-tile sm">🍕</span>
+                                <span class="expense-text">
+                                    <strong>Pizzeria Da Marco</strong>
+                                    <span><span data-i18n="demo.paid_by">Pago por</span> Léa · <time data-date="2026-10-11"></time></span>
+                                </span>
+                                <strong class="num" data-money="64.00"></strong>
+                            </div>
+                        </div>
+
+                        <!-- On phones, the transfers take the place of the balances -->
+                        <div class="demo-swap">
+                            <div class="demo-balances">
+                                <p class="demo-label" data-i18n="demo.balances">Saldos</p>
+                                <ul class="balances">
+                                    <li data-a="34.90" data-b="25.25"><span class="who"><span class="avatar" style="--c: #4F46E5">L</span>Léa</span><span class="track"><span class="bar"></span></span><strong class="num amount"></strong></li>
+                                    <li data-a="23.30" data-b="13.65"><span class="who"><span class="avatar" style="--c: #0F766E">T</span>Tom</span><span class="track"><span class="bar"></span></span><strong class="num amount"></strong></li>
+                                    <li data-a="-29.10" data-b="-0.15"><span class="who"><span class="avatar" style="--c: #B45309">I</span>Inès</span><span class="track"><span class="bar"></span></span><strong class="num amount"></strong></li>
+                                    <li data-a="-29.10" data-b="-38.75"><span class="who"><span class="avatar" style="--c: #BE185D">H</span>Hugo</span><span class="track"><span class="bar"></span></span><strong class="num amount"></strong></li>
+                                </ul>
+                            </div>
+
+                            <div class="collapse demo-settle">
+                                <div>
+                                    <div class="settle">
+                                        <p class="demo-label" data-i18n="demo.settle">Quem deve a quem</p>
+                                        <div class="settle-row first">
+                                            <span>Hugo</span><span class="arrow">→</span><span class="grow">Léa</span>
+                                            <strong class="num" data-money="25.25"></strong>
+                                            <span class="pill pill-pay" data-i18n="demo.pay">Pagar</span>
+                                            <span class="pill pill-done"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6 9 17l-5-5"/></svg><span data-i18n="demo.settled">Acertado</span></span>
+                                        </div>
+                                        <div class="settle-row">
+                                            <span>Hugo</span><span class="arrow">→</span><span class="grow">Tom</span>
+                                            <strong class="num" data-money="13.50"></strong>
+                                            <span class="pill pill-pay" data-i18n="demo.pay">Pagar</span>
+                                        </div>
+                                        <div class="settle-row">
+                                            <span>Inès</span><span class="arrow">→</span><span class="grow">Tom</span>
+                                            <strong class="num" data-money="0.15"></strong>
+                                            <span class="pill pill-pay" data-i18n="demo.pay">Pagar</span>
+                                        </div>
+                                    </div>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </section>
+
+        <!-- How it works -->
+        <section id="how" class="section section-alt">
+            <div class="container how-grid">
+                <div class="how-copy">
+                    <div class="section-head reveal">
+                        <p class="eyebrow" data-i18n="how.eyebrow">Como funciona</p>
+                        <h2 data-i18n="how.title">Três passos, zero planilhas.</h2>
+                    </div>
+                    <div class="how-steps reveal" role="tablist" aria-orientation="vertical" data-i18n-aria="how.eyebrow" aria-label="Como funciona">
+                        <button type="button" role="tab" id="how-tab-0" aria-controls="how-panel-0" aria-selected="true">
+                            <span class="how-num">1</span>
+                            <span class="how-text">
+                                <strong data-i18n="how.1.title">Crie o grupo</strong>
+                                <span data-i18n="how.1.desc">Um nome, um emoji, as pessoas. Depois compartilhe um link ou um QR code.</span>
+                            </span>
+                        </button>
+                        <button type="button" role="tab" id="how-tab-1" aria-controls="how-panel-1" aria-selected="false" tabindex="-1">
+                            <span class="how-num">2</span>
+                            <span class="how-text">
+                                <strong data-i18n="how.2.title">Adicione as despesas</strong>
+                                <span data-i18n="how.2.desc">Quem pagou, para quem, como dividir: por igual, por partes, valores ou porcentagens. Ou escaneie o recibo, com uma conta gratuita.</span>
+                            </span>
+                        </button>
+                        <button type="button" role="tab" id="how-tab-2" aria-controls="how-panel-2" aria-selected="false" tabindex="-1">
+                            <span class="how-num">3</span>
+                            <span class="how-text">
+                                <strong data-i18n="how.3.title">Acerte as contas</strong>
+                                <span data-i18n="how.3.desc">O Kimpay agrupa as dívidas para reduzir o número de transferências. Um toque para pagar com PayPal ou Revolut.</span>
+                            </span>
+                        </button>
+                    </div>
+                </div>
+
+                <div class="phone reveal">
+                    <div class="phone-screen">
+                        <span class="phone-notch" aria-hidden="true"></span>
+
+                        <div class="screen" id="how-panel-0" role="tabpanel" aria-labelledby="how-tab-0">
+                            <p class="screen-title" data-i18n="screen.1.title">Novo grupo</p>
+                            <span class="emoji-tile xl" aria-hidden="true">🏖️</span>
+                            <div class="field">
+                                <span class="field-label" data-i18n="screen.1.name">Nome do grupo</span>
+                                <span class="field-input is-focused" data-i18n="demo.group">Fim de semana em Biarritz</span>
+                            </div>
+                            <div class="field">
+                                <span class="field-label" data-i18n="screen.1.people">Participantes</span>
+                                <span class="chips">
+                                    <span class="chip">Léa</span><span class="chip">Tom</span><span class="chip">Inès</span><span class="chip">Hugo</span><span class="chip chip-add" data-i18n="screen.1.add">+ Adicionar</span>
+                                </span>
+                            </div>
+                            <span class="fake-btn" data-i18n="screen.1.cta">Criar o grupo</span>
+                            <span class="screen-note" data-i18n="screen.1.note">Depois compartilhe o link ou o QR code</span>
+                        </div>
+
+                        <div class="screen" id="how-panel-1" role="tabpanel" aria-labelledby="how-tab-1" hidden>
+                            <p class="screen-title" data-i18n="screen.2.title">Nova despesa</p>
+                            <div class="screen-amount">
+                                <strong class="num" data-money="38.60"></strong>
+                                <span>🛒 <span data-i18n="demo.expense.groceries">Compras</span> · <time data-date="2026-10-12"></time></span>
+                            </div>
+                            <dl class="rows">
+                                <div><dt data-i18n="screen.2.paid">Pago por</dt><dd>Inès</dd></div>
+                                <div><dt data-i18n="screen.2.for">Para</dt><dd data-i18n="screen.2.everyone">Todos</dd></div>
+                                <div><dt data-i18n="screen.2.split">Divisão</dt><dd data-i18n="screen.2.equal">Igual</dd></div>
+                            </dl>
+                            <span class="fake-btn fake-btn-ghost">
+                                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 7V5a2 2 0 0 1 2-2h2"/><path d="M17 3h2a2 2 0 0 1 2 2v2"/><path d="M21 17v2a2 2 0 0 1-2 2h-2"/><path d="M7 21H5a2 2 0 0 1-2-2v-2"/><path d="M7 12h10"/></svg>
+                                <span data-i18n="screen.2.scan">Escanear um recibo</span>
+                            </span>
+                            <span class="fake-btn" data-i18n="screen.2.save">Salvar</span>
+                        </div>
+
+                        <div class="screen" id="how-panel-2" role="tabpanel" aria-labelledby="how-tab-2" hidden>
+                            <p class="screen-title" data-i18n="screen.3.title">Reembolsos</p>
+                            <div class="owe">
+                                <span data-i18n="screen.3.owe">Você deve</span>
+                                <strong class="num" data-money="38.75"></strong>
+                            </div>
+                            <div class="rows">
+                                <div class="pay-row">
+                                    <span><span data-i18n="screen.3.you">Você</span> → <b>Léa</b></span>
+                                    <b class="num" data-money="25.25"></b>
+                                </div>
+                                <div class="pay-buttons">
+                                    <span class="paypal">PayPal</span>
+                                    <span class="revolut">Revolut</span>
+                                </div>
+                                <div class="pay-row">
+                                    <span><span data-i18n="screen.3.you">Você</span> → <b>Tom</b></span>
+                                    <b class="num" data-money="13.50"></b>
+                                </div>
+                            </div>
+                            <span class="screen-note" data-i18n="screen.3.note">As dívidas são agrupadas: menos transferências.</span>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </section>
+
+        <!-- Features -->
+        <section id="features" class="section">
+            <div class="container">
+                <div class="section-head narrow reveal">
+                    <p class="eyebrow" data-i18n="features.eyebrow">Recursos</p>
+                    <h2 data-i18n="features.title">Tudo de que você precisa. Nada mais.</h2>
+                    <p class="section-lead" data-i18n="features.subtitle">Pensado para o fim de semana, a casa compartilhada e a viagem. Rápido, privado e simples.</p>
+                </div>
+
+                <div class="bento">
+                    <article class="card span-2 card-split reveal">
+                        <div class="card-copy">
+                            <span class="icon-tile" aria-hidden="true"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 7V5a2 2 0 0 1 2-2h2"/><path d="M17 3h2a2 2 0 0 1 2 2v2"/><path d="M21 17v2a2 2 0 0 1-2 2h-2"/><path d="M7 21H5a2 2 0 0 1-2-2v-2"/><path d="M7 12h10"/></svg></span>
+                            <h3 data-i18n="feature.ocr.title">Escaneie o recibo e pronto.</h3>
+                            <p data-i18n="feature.ocr.desc">A IA lê o valor, a data e a categoria e sugere para quem era. Com uma conta gratuita.</p>
+                        </div>
+                        <div class="scan-visual" aria-hidden="true">
+                            <div class="receipt">
+                                <span class="line w60 strong"></span>
+                                <span class="line w80"></span>
+                                <span class="line w70"></span>
+                                <span class="line w85"></span>
+                                <span class="line w55"></span>
+                                <span class="receipt-total"><span>TOTAL</span><span class="num" data-number="38.60"></span></span>
+                                <span class="scanline"></span>
+                            </div>
+                            <dl class="scan-fields">
+                                <div><dt data-i18n="scan.amount">Valor</dt><dd class="num" data-money="38.60"></dd></div>
+                                <div class="hide-mobile"><dt data-i18n="scan.date">Data</dt><dd><time data-date="2026-10-12"></time></dd></div>
+                                <div><dt data-i18n="scan.category">Categoria</dt><dd>🛒 <span data-i18n="demo.expense.groceries">Compras</span></dd></div>
+                                <div class="is-suggested hide-mobile"><dt data-i18n="scan.for">Para</dt><dd data-i18n="scan.suggestion">Sugestão: 4 pess.</dd></div>
+                            </dl>
+                        </div>
+                    </article>
+
+                    <article class="card reveal">
+                        <div class="visual-box num" aria-hidden="true">
+                            <span class="muted"><span data-money="100"></span> ÷ 3</span>
+                            <strong class="big"><span data-number="33.34"></span> + <span data-number="33.33"></span> + <span data-number="33.33"></span></strong>
+                            <span class="ok"><span data-i18n="feature.cent.result">= 0 centavos perdidos</span></span>
+                        </div>
+                        <h3 data-i18n="feature.cent.title">Até o último centavo</h3>
+                        <p data-i18n="feature.cent.desc">Os arredondamentos são distribuídos, o total sempre fecha.</p>
+                    </article>
+
+                    <article class="card reveal">
+                        <div class="visual-box row num" aria-hidden="true">
+                            <strong class="big" data-money="12" data-currency="GBP"></strong>
+                            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="muted"><path d="M5 12h14"/><path d="m12 5 7 7-7 7"/></svg>
+                            <strong class="big accent" data-money="14.02"></strong>
+                        </div>
+                        <ul class="tags" aria-hidden="true"><li>EUR</li><li>USD</li><li>GBP</li><li>JPY</li><li>CHF</li><li>+4</li></ul>
+                        <h3 data-i18n="feature.currency.title">9 moedas</h3>
+                        <p data-i18n="feature.currency.desc">Cada despesa mantém a taxa de câmbio da sua data.</p>
+                    </article>
+
+                    <article class="card span-2 card-split card-inverse reveal">
+                        <div class="card-copy">
+                            <h3 data-i18n="feature.pay.title">Pague com um toque.</h3>
+                            <p data-i18n="feature.pay.desc">Adicione seu PayPal.me ou Revolut.me uma única vez, com uma conta gratuita. Ele só aparece nos grupos que você escolher.</p>
+                        </div>
+                        <div class="pay-visual" aria-hidden="true">
+                            <div class="pay-line">
+                                <span class="avatar" style="--c: #BE185D">H</span>
+                                <span class="grow">Hugo → Léa</span>
+                                <strong class="num" data-money="25.25"></strong>
+                            </div>
+                            <div class="pay-actions">
+                                <span class="pay-main" data-i18n="feature.pay.paypal">Pagar com PayPal</span>
+                                <span class="pay-alt">Revolut</span>
+                            </div>
+                        </div>
+                    </article>
+
+                    <article class="card reveal">
+                        <div class="link-field" aria-hidden="true">
+                            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M2 12s3-7 10-7 10 7 10 7-3 7-10 7-10-7-10-7Z"/><circle cx="12" cy="12" r="3"/></svg>
+                            <span class="grow">kimpay.io/r/••••••</span>
+                            <span class="accent" data-i18n="feature.readonly.copy">Copiar</span>
+                        </div>
+                        <h3 data-i18n="feature.readonly.title">Link somente leitura</h3>
+                        <p data-i18n="feature.readonly.desc">Compartilhe o resumo (despesas, saldos, transferências) sem dar permissão para editar.</p>
+                    </article>
+
+                    <article class="card reveal">
+                        <div class="install" aria-hidden="true">
+                            <span class="install-icon"><img src="../assets/img/favicon.svg?v=1df62169" alt="" width="28" height="28" /></span>
+                            <span><strong data-i18n="feature.pwa.add">Adicionar à Tela de Início</strong><br /><span class="muted" data-i18n="feature.pwa.offline">Funciona offline</span></span>
+                        </div>
+                        <h3 data-i18n="feature.pwa.title">Como um app de verdade</h3>
+                        <p data-i18n="feature.pwa.desc">Instale no iPhone, no Android e no computador. Nada para baixar em uma loja.</p>
+                    </article>
+
+                    <article class="card reveal">
+                        <div class="lang-chips">
+                            <a data-lang="en" href="../#features" lang="en" hreflang="en">English</a>
+                            <a data-lang="fr" href="../fr/#features" lang="fr" hreflang="fr">Français</a>
+                            <a data-lang="de" href="../de/#features" lang="de" hreflang="de">Deutsch</a>
+                            <a data-lang="es" href="../es/#features" lang="es" hreflang="es">Español</a>
+                            <a data-lang="pt" href="../pt/#features" lang="pt" hreflang="pt" aria-current="true">Português</a>
+                        </div>
+                        <h3 data-i18n="feature.lang.title">5 idiomas</h3>
+                        <p data-i18n="feature.lang.desc">Cada um usa o Kimpay no seu idioma, no mesmo grupo.</p>
+                    </article>
+                </div>
+                <!-- Mobile only: position in the swipeable list of features, filled by main.js -->
+                <div class="carousel-dots" aria-hidden="true"></div>
+            </div>
+        </section>
+
+        <!-- Trust -->
+        <section class="trust-section">
+            <ul class="container trust">
+                <li class="reveal">
+                    <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="8" r="5"/><path d="M20 21a8 8 0 0 0-16 0"/></svg>
+                    <div><strong data-i18n="trust.account.title">Sem conta</strong><p data-i18n="trust.account.desc">Basta um link para convidar. A conta é opcional.</p></div>
+                </li>
+                <li class="reveal">
+                    <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 13c0 5-3.5 7.5-7.66 8.95a1 1 0 0 1-.67-.01C7.5 20.5 4 18 4 13V6a1 1 0 0 1 1-1c2 0 4.5-1.2 6.24-2.72a1.17 1.17 0 0 1 1.52 0C14.51 3.81 17 5 19 5a1 1 0 0 1 1 1z"/><path d="m9 12 2 2 4-4"/></svg>
+                    <div><strong data-i18n="trust.privacy.title">Seus dados são seus</strong><p data-i18n="trust.privacy.desc">Sem anúncios, sem rastreamento, nada é vendido.</p></div>
+                </li>
+                <li class="reveal">
+                    <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12a9 9 0 0 0-9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/><path d="M3 3v5h5"/><path d="M3 12a9 9 0 0 0 9 9 9.75 9.75 0 0 0 6.74-2.74L21 16"/><path d="M16 16h5v5"/></svg>
+                    <div><strong data-i18n="trust.realtime.title">Em tempo real</strong><p data-i18n="trust.realtime.desc">Cada despesa aparece na hora no celular de todos.</p></div>
+                </li>
+            </ul>
+        </section>
+
+        <!-- FAQ -->
+        <section id="faq" class="section section-alt">
+            <div class="container faq-grid">
+                <div class="section-head reveal">
+                    <p class="eyebrow" data-i18n="faq.eyebrow">FAQ</p>
+                    <h2 data-i18n="faq.title">O que mais nos perguntam.</h2>
+                </div>
+                <div class="faq reveal">
+                    <details name="faq" open>
+                        <summary><span data-i18n="faq.1.q">O Kimpay é grátis mesmo?</span><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg></summary>
+                        <p data-i18n="faq.1.a">Sim. Sem assinatura, sem anúncios, sem versão premium escondida.</p>
+                    </details>
+                    <details name="faq">
+                        <summary><span data-i18n="faq.2.q">Preciso de uma conta?</span><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg></summary>
+                        <p data-i18n="faq.2.a">Não, um link basta para criar, entrar e compartilhar. Uma conta gratuita serve para encontrar seus grupos em vários dispositivos, escanear um recibo e mostrar seus links de pagamento.</p>
+                    </details>
+                    <details name="faq">
+                        <summary><span data-i18n="faq.3.q">Funciona sem conexão?</span><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg></summary>
+                        <p data-i18n="faq.3.a">Sim. O Kimpay é instalado como um app: offline, você vê seus grupos e adiciona despesas, e tudo é sincronizado quando a conexão volta.</p>
+                    </details>
+                    <details name="faq">
+                        <summary><span data-i18n="faq.4.q">Como são calculadas as transferências?</span><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg></summary>
+                        <p data-i18n="faq.4.a">O Kimpay agrupa as dívidas para reduzir o número de transferências e distribui os centavos do arredondamento: o total sempre fecha.</p>
+                    </details>
+                </div>
+            </div>
+        </section>
+
+        <!-- Final call to action -->
+        <section class="section">
+            <div class="container">
+                <div class="cta reveal">
+                    <div class="cta-copy">
+                        <h2 data-i18n="cta.title">Seu próximo fim de semana já está acertado.</h2>
+                        <p data-i18n="cta.subtitle">Grátis, sem conta, pronto em dez segundos.</p>
+                        <a href="https://app.kimpay.io" class="btn btn-lg btn-light">
+                            <span data-i18n="cta.button">Criar um grupo</span>
+                            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12h14"/><path d="m12 5 7 7-7 7"/></svg>
+                        </a>
+                    </div>
+                    <figure class="qr">
+                        <img src="../assets/img/qr-app.svg?v=81c53c6e" alt="QR code: app.kimpay.io" width="124" height="124" />
+                        <figcaption data-i18n="cta.qr">Escaneie para abrir no celular</figcaption>
+                    </figure>
+                </div>
+            </div>
+        </section>
+    </main>
+
+    <footer class="site-footer">
+        <div class="container footer-inner">
+            <p class="footer-brand">
+                <img src="../assets/img/favicon.svg?v=1df62169" alt="" width="20" height="20" />
+                <strong>Kimpay</strong>
+                <span>© <span id="current-year">2026</span> · <span data-i18n="footer.by">por</span> <a href="https://antoine.kim" target="_blank" rel="noopener">Antoine Kim</a></span>
+            </p>
+            <nav class="footer-links" data-i18n-aria="nav.footer" aria-label="Rodapé">
+                <a href="#features" data-i18n="nav.features">Recursos</a>
+                <a href="#faq" data-i18n="nav.faq">FAQ</a>
+                <a href="https://app.kimpay.io" data-i18n="nav.launch">Abrir o app</a>
+            </nav>
+        </div>
+    </footer>
+</body>
+</html>

@@ -1,10 +1,10 @@
-// Kimpay homepage: translations, header, the live demo of the hero, the
+// Kimpay homepage: language, header, the live demo of the hero, the
 // "How it works" tabs and the reveal on scroll. No dependency.
 (() => {
     "use strict";
 
     const SUPPORTED = ["en", "fr", "de", "es", "pt"];
-    const LOCALES = { en: "en-GB", fr: "fr-FR", de: "de-DE", es: "es-ES", pt: "pt-PT" };
+    const LOCALES = { en: "en-GB", fr: "fr-FR", de: "de-DE", es: "es-ES", pt: "pt-BR" };
     const STORAGE_KEY = "kimpay_lang";
     const reduceMotion = window.matchMedia("(prefers-reduced-motion: reduce)");
 
@@ -30,7 +30,7 @@
     };
 
     // Amounts and dates follow the language, as in the app.
-    let locale = LOCALES.en;
+    let locale = LOCALES[document.documentElement.lang.slice(0, 2)] ?? LOCALES.en;
     const money = (value, currency = "EUR", signed = false) =>
         new Intl.NumberFormat(locale, {
             style: "currency",
@@ -343,6 +343,9 @@
     const langToggle = $("#lang-toggle");
     const langMenu = $("#lang-menu");
 
+    // Each language has its page, already translated (see build.mjs). Only "/"
+    // loads the texts: it shows the language of the visitor in place, without
+    // sending anyone to another address, and stays in English for the others.
     function applyLanguage(lang) {
         const dict = window.translations?.[lang];
         if (!dict) return;
@@ -354,22 +357,18 @@
         });
         $$("[data-i18n-aria]").forEach((el) => {
             const text = dict[el.dataset.i18nAria];
-            if (text !== undefined) el.setAttribute("aria-label", text);
+            if (text !== undefined) el.setAttribute("aria-label", text.replace("{code}", lang.toUpperCase()));
         });
 
-        document.documentElement.lang = lang;
-        if (dict["meta.title"]) document.title = dict["meta.title"];
-        const description = $('meta[name="description"]');
-        if (description && dict["meta.description"]) description.content = dict["meta.description"];
+        document.documentElement.lang = lang === "pt" ? "pt-BR" : lang;
+        document.title = dict["meta.title"];
 
         const code = $(".lang-code", langToggle);
         if (code) code.textContent = lang.toUpperCase();
-        $$(".lang-menu [data-lang]").forEach((b) => b.setAttribute("aria-current", String(b.dataset.lang === lang)));
-        $$(".lang-chips [data-lang]").forEach((b) => b.setAttribute("aria-pressed", String(b.dataset.lang === lang)));
-
-        formatValues();
-        demo.refresh();
-        storage.set(STORAGE_KEY, lang);
+        $$("a[data-lang]").forEach((a) => {
+            if (a.dataset.lang === lang) a.setAttribute("aria-current", "true");
+            else a.removeAttribute("aria-current");
+        });
     }
 
     function setMenu(open, { focusToggle = false } = {}) {
@@ -390,14 +389,17 @@
         if (e.key === "Escape" && langMenu && !langMenu.hidden) setMenu(false, { focusToggle: true });
     });
 
-    $$("[data-lang]").forEach((button) => {
-        button.addEventListener("click", () => {
-            applyLanguage(button.dataset.lang);
-            if (langMenu?.contains(button)) setMenu(false, { focusToggle: true });
-        });
+    // The choice is kept for the next visit on "/".
+    $$("a[data-lang]").forEach((a) => {
+        a.addEventListener("click", () => storage.set(STORAGE_KEY, a.dataset.lang));
     });
 
-    const stored = storage.get(STORAGE_KEY);
-    const browser = (navigator.language || "en").split("-")[0];
-    applyLanguage(SUPPORTED.includes(stored) ? stored : SUPPORTED.includes(browser) ? browser : "en");
+    if (window.translations) {
+        const stored = storage.get(STORAGE_KEY);
+        const browser = (navigator.language || "en").split("-")[0];
+        const lang = [stored, browser].find((code) => SUPPORTED.includes(code)) ?? "en";
+        if (lang !== "en") applyLanguage(lang);
+    }
+    formatValues();
+    demo.refresh();
 })();

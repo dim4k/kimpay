@@ -1,9 +1,53 @@
 <?xml version="1.0" encoding="UTF-8"?>
-<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">
+<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9" xmlns:xhtml="http://www.w3.org/1999/xhtml">
     <url>
         <loc>https://kimpay.io/</loc>
-        <lastmod>2026-10-12</lastmod>
-        <changefreq>weekly</changefreq>
-        <priority>1.0</priority>
+        <lastmod>2026-12-27</lastmod>
+        <xhtml:link rel="alternate" hreflang="en" href="https://kimpay.io/" />
+        <xhtml:link rel="alternate" hreflang="fr" href="https://kimpay.io/fr/" />
+        <xhtml:link rel="alternate" hreflang="de" href="https://kimpay.io/de/" />
+        <xhtml:link rel="alternate" hreflang="es" href="https://kimpay.io/es/" />
+        <xhtml:link rel="alternate" hreflang="pt" href="https://kimpay.io/pt/" />
+        <xhtml:link rel="alternate" hreflang="x-default" href="https://kimpay.io/" />
+    </url>
+    <url>
+        <loc>https://kimpay.io/fr/</loc>
+        <lastmod>2026-12-27</lastmod>
+        <xhtml:link rel="alternate" hreflang="en" href="https://kimpay.io/" />
+        <xhtml:link rel="alternate" hreflang="fr" href="https://kimpay.io/fr/" />
+        <xhtml:link rel="alternate" hreflang="de" href="https://kimpay.io/de/" />
+        <xhtml:link rel="alternate" hreflang="es" href="https://kimpay.io/es/" />
+        <xhtml:link rel="alternate" hreflang="pt" href="https://kimpay.io/pt/" />
+        <xhtml:link rel="alternate" hreflang="x-default" href="https://kimpay.io/" />
+    </url>
+    <url>
+        <loc>https://kimpay.io/de/</loc>
+        <lastmod>2026-12-27</lastmod>
+        <xhtml:link rel="alternate" hreflang="en" href="https://kimpay.io/" />
+        <xhtml:link rel="alternate" hreflang="fr" href="https://kimpay.io/fr/" />
+        <xhtml:link rel="alternate" hreflang="de" href="https://kimpay.io/de/" />
+        <xhtml:link rel="alternate" hreflang="es" href="https://kimpay.io/es/" />
+        <xhtml:link rel="alternate" hreflang="pt" href="https://kimpay.io/pt/" />
+        <xhtml:link rel="alternate" hreflang="x-default" href="https://kimpay.io/" />
+    </url>
+    <url>
+        <loc>https://kimpay.io/es/</loc>
+        <lastmod>2026-12-27</lastmod>
+        <xhtml:link rel="alternate" hreflang="en" href="https://kimpay.io/" />
+        <xhtml:link rel="alternate" hreflang="fr" href="https://kimpay.io/fr/" />
+        <xhtml:link rel="alternate" hreflang="de" href="https://kimpay.io/de/" />
+        <xhtml:link rel="alternate" hreflang="es" href="https://kimpay.io/es/" />
+        <xhtml:link rel="alternate" hreflang="pt" href="https://kimpay.io/pt/" />
+        <xhtml:link rel="alternate" hreflang="x-default" href="https://kimpay.io/" />
+    </url>
+    <url>
+        <loc>https://kimpay.io/pt/</loc>
+        <lastmod>2026-12-27</lastmod>
+        <xhtml:link rel="alternate" hreflang="en" href="https://kimpay.io/" />
+        <xhtml:link rel="alternate" hreflang="fr" href="https://kimpay.io/fr/" />
+        <xhtml:link rel="alternate" hreflang="de" href="https://kimpay.io/de/" />
+        <xhtml:link rel="alternate" hreflang="es" href="https://kimpay.io/es/" />
+        <xhtml:link rel="alternate" hreflang="pt" href="https://kimpay.io/pt/" />
+        <xhtml:link rel="alternate" hreflang="x-default" href="https://kimpay.io/" />
     </url>
 </urlset>

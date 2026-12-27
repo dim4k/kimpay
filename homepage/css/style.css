@@ -20,14 +20,17 @@
     --border: #E3E6EE;
     --border-strong: #CDD2DF;
 
+    /* As in the app: --primary fills (white text on it), --primary-ink writes.
+       One shade cannot do both on a dark background. */
     --primary: #4F46E5;
+    --primary-ink: var(--primary);
     --primary-fg: #FFFFFF;
     --primary-soft: #EEF0FD;
 
     --success: #0B7A55;
     --success-bar: #12A06E;
     --success-soft: #E3F5EC;
-    --warning: #B4530A;
+    --warning: #AD4F09;
     --warning-bar: #E07A2E;
     --warning-soft: #FDEEE2;
 
@@ -59,7 +62,8 @@
         --border: #1E293B;
         --border-strong: #334155;
 
-        --primary: #6366F1;
+        --primary: hsl(239 72% 60%);
+        --primary-ink: hsl(238.7 83.5% 76%);
         --primary-soft: #1E1F4B;
 
         --success: #34D399;
@@ -141,7 +145,7 @@ img {
 }
 
 :focus-visible {
-    outline: 2px solid var(--primary);
+    outline: 2px solid var(--primary-ink);
     outline-offset: 2px;
 }
 
@@ -150,7 +154,7 @@ img {
 }
 
 .accent {
-    color: var(--primary);
+    color: var(--primary-ink);
 }
 
 .muted {
@@ -352,23 +356,19 @@ img {
     animation: pop 0.2s var(--ease);
 }
 
-.lang-menu button {
-    width: 100%;
+.lang-menu a {
+    display: block;
     padding: 10px 12px;
-    border: 0;
     border-radius: 10px;
-    background: none;
-    text-align: left;
     font-size: 15px;
-    cursor: pointer;
 }
 
-.lang-menu button:hover {
+.lang-menu a:hover {
     background: var(--surface-2);
 }
 
-.lang-menu button[aria-current="true"] {
-    color: var(--primary);
+.lang-menu a[aria-current="true"] {
+    color: var(--primary-ink);
     font-weight: 600;
 }
 
@@ -409,7 +409,7 @@ img {
     padding: 2px 8px;
     border-radius: 999px;
     background: var(--primary-soft);
-    color: var(--primary);
+    color: var(--primary-ink);
     font-weight: 600;
 }
 
@@ -834,7 +834,7 @@ img {
     font-weight: 600;
     letter-spacing: 0.08em;
     text-transform: uppercase;
-    color: var(--primary);
+    color: var(--primary-ink);
 }
 
 h2 {
@@ -1213,7 +1213,7 @@ h2 {
     height: 44px;
     border-radius: 12px;
     background: var(--primary-soft);
-    color: var(--primary);
+    color: var(--primary-ink);
     display: flex;
     align-items: center;
     justify-content: center;
@@ -1314,7 +1314,7 @@ h2 {
 }
 
 .scan-fields .is-suggested dd {
-    color: var(--primary);
+    color: var(--primary-ink);
 }
 
 .visual-box {
@@ -1477,22 +1477,20 @@ h2 {
     gap: 6px;
 }
 
-.lang-chips button {
+.lang-chips a {
     padding: 8px 12px;
-    border: 0;
     border-radius: 999px;
     background: var(--bg);
     font-size: 13px;
     font-weight: 500;
-    cursor: pointer;
     transition: background-color 0.2s var(--ease), color 0.2s var(--ease);
 }
 
-.lang-chips button:hover {
+.lang-chips a:hover {
     background: var(--surface-2);
 }
 
-.lang-chips button[aria-pressed="true"] {
+.lang-chips a[aria-current="true"] {
     background: var(--primary);
     color: var(--primary-fg);
     font-weight: 600;
@@ -1521,7 +1519,7 @@ h2 {
 
 .trust svg {
     flex-shrink: 0;
-    color: var(--primary);
+    color: var(--primary-ink);
 }
 
 .trust strong {
@@ -2268,6 +2266,25 @@ h2 {
     .balances li {
         grid-template-columns: 70px minmax(0, 1fr) 80px;
         gap: 8px;
+    }
+}
+
+/* Smallest phones, or 400% zoom: the longest button label still fits */
+@media (max-width: 340px) {
+    .header-inner {
+        gap: 8px;
+    }
+
+    .logo {
+        gap: 7px;
+    }
+
+    .header-actions {
+        gap: 6px;
+    }
+
+    .header-actions .btn-sm {
+        padding: 0 10px;
     }
 }
 

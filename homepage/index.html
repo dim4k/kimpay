@@ -1,33 +1,97 @@
 <!DOCTYPE html>
+<!-- English page and model of the other languages. Texts are in js/translations.js:
+     after a change here, there, in css/ or in js/, run "node build.mjs" in this folder. -->
 <html lang="en" class="no-js">
 <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <!-- build:head -->
     <title>Kimpay - Split expenses, not friendships</title>
     <meta name="description" content="Create a group in ten seconds, add your expenses, and Kimpay works out who owes whom, to the cent. Free, no account needed." />
     <link rel="canonical" href="https://kimpay.io/" />
-    <meta name="theme-color" content="#F6F7FB" media="(prefers-color-scheme: light)" />
-    <meta name="theme-color" content="#020617" media="(prefers-color-scheme: dark)" />
-    <meta name="color-scheme" content="light dark" />
-
+    <link rel="alternate" hreflang="en" href="https://kimpay.io/" />
+    <link rel="alternate" hreflang="fr" href="https://kimpay.io/fr/" />
+    <link rel="alternate" hreflang="de" href="https://kimpay.io/de/" />
+    <link rel="alternate" hreflang="es" href="https://kimpay.io/es/" />
+    <link rel="alternate" hreflang="pt" href="https://kimpay.io/pt/" />
+    <link rel="alternate" hreflang="x-default" href="https://kimpay.io/" />
     <meta property="og:type" content="website" />
+    <meta property="og:site_name" content="Kimpay" />
     <meta property="og:url" content="https://kimpay.io/" />
     <meta property="og:title" content="Kimpay - Split expenses, not friendships" />
-    <meta property="og:description" content="Create a group in ten seconds, add your expenses, and Kimpay works out who owes whom, to the cent." />
+    <meta property="og:description" content="Create a group in ten seconds, add your expenses, and Kimpay works out who owes whom, to the cent. Free, no account needed." />
+    <meta property="og:locale" content="en_GB" />
+    <meta property="og:locale:alternate" content="fr_FR" />
+    <meta property="og:locale:alternate" content="de_DE" />
+    <meta property="og:locale:alternate" content="es_ES" />
+    <meta property="og:locale:alternate" content="pt_BR" />
     <meta property="og:image" content="https://kimpay.io/assets/img/og-image.jpg" />
     <meta property="og:image:width" content="1200" />
     <meta property="og:image:height" content="630" />
     <meta name="twitter:card" content="summary_large_image" />
+    <script type="application/ld+json">
+    {
+        "@context": "https://schema.org",
+        "@graph": [
+            {
+                "@type": "WebSite",
+                "name": "Kimpay",
+                "url": "https://kimpay.io/",
+                "publisher": {
+                    "@id": "https://kimpay.io/#organization"
+                }
+            },
+            {
+                "@type": "Organization",
+                "@id": "https://kimpay.io/#organization",
+                "name": "Kimpay",
+                "url": "https://kimpay.io/",
+                "logo": "https://kimpay.io/assets/img/logo.png"
+            },
+            {
+                "@type": "WebApplication",
+                "name": "Kimpay",
+                "url": "https://kimpay.io/",
+                "inLanguage": "en",
+                "image": "https://kimpay.io/assets/img/logo.png",
+                "description": "Create a group in ten seconds, add your expenses, and Kimpay works out who owes whom, to the cent. Free, no account needed.",
+                "applicationCategory": "FinanceApplication",
+                "operatingSystem": "Any",
+                "author": {
+                    "@id": "https://kimpay.io/#organization"
+                },
+                "offers": {
+                    "@type": "Offer",
+                    "price": "0",
+                    "priceCurrency": "EUR"
+                },
+                "featureList": [
+                    "Scan a receipt",
+                    "9 currencies",
+                    "Read-only link",
+                    "Works offline",
+                    "5 languages"
+                ]
+            }
+        ]
+    }
+    </script>
+    <!-- /build:head -->
+    <meta name="theme-color" content="#F6F7FB" media="(prefers-color-scheme: light)" />
+    <meta name="theme-color" content="#020617" media="(prefers-color-scheme: dark)" />
+    <meta name="color-scheme" content="light dark" />
 
-    <link rel="icon" type="image/svg+xml" href="assets/img/favicon.svg" />
-    <link rel="apple-touch-icon" href="assets/img/apple-touch-icon.png" />
+    <link rel="icon" type="image/svg+xml" href="assets/img/favicon.svg?v=1df62169" />
+    <link rel="apple-touch-icon" href="assets/img/apple-touch-icon.png?v=f100181d" />
     <link rel="preload" href="assets/fonts/Outfit.woff2" as="font" type="font/woff2" crossorigin />
-    <link rel="stylesheet" href="css/style.css" />
+    <link rel="stylesheet" href="css/style.css?v=7ccc6806" />
 
     <!-- Lets the CSS hide reveal-on-scroll content only when the script can show it again -->
     <script>document.documentElement.classList.replace("no-js", "js");</script>
-    <script src="js/translations.js" defer></script>
-    <script src="js/main.js" defer></script>
+    <!-- build:root-only: this address follows the language of the visitor, see main.js -->
+    <script src="js/translations.js?v=b902cb68" defer></script>
+    <!-- /build:root-only -->
+    <script src="js/main.js?v=7f3978f0" defer></script>
 </head>
 <body>
     <a class="skip-link" href="#main" data-i18n="nav.skip">Skip to content</a>
@@ -36,28 +100,28 @@
         <div class="container header-inner">
             <a href="#top" class="logo" aria-label="Kimpay">
                 <picture>
-                    <source srcset="assets/img/logo-light.svg" media="(prefers-color-scheme: dark)" />
-                    <img src="assets/img/logo.svg" alt="" width="28" height="28" />
+                    <source srcset="assets/img/logo-light.svg?v=0d44e2e8" media="(prefers-color-scheme: dark)" />
+                    <img src="assets/img/logo.svg?v=4060cb3c" alt="" width="28" height="28" />
                 </picture>
                 <span>Kimpay</span>
             </a>
-            <nav class="nav" aria-label="Sections">
+            <nav class="nav" data-i18n-aria="nav.sections" aria-label="Sections">
                 <a href="#features" data-i18n="nav.features">Features</a>
                 <a href="#how" data-i18n="nav.how">How it works</a>
                 <a href="#faq" data-i18n="nav.faq">FAQ</a>
             </nav>
             <div class="header-actions">
                 <div class="lang">
-                    <button id="lang-toggle" class="lang-btn" type="button" aria-haspopup="true" aria-expanded="false" aria-controls="lang-menu" data-i18n-aria="nav.language" aria-label="Language">
+                    <button id="lang-toggle" class="lang-btn" type="button" aria-haspopup="true" aria-expanded="false" aria-controls="lang-menu" data-i18n-aria="nav.language" aria-label="Language: EN">
                         <span class="lang-code">EN</span>
                         <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg>
                     </button>
                     <ul id="lang-menu" class="lang-menu" hidden>
-                        <li><button type="button" data-lang="en">English</button></li>
-                        <li><button type="button" data-lang="fr">Français</button></li>
-                        <li><button type="button" data-lang="de">Deutsch</button></li>
-                        <li><button type="button" data-lang="es">Español</button></li>
-                        <li><button type="button" data-lang="pt">Português</button></li>
+                        <li><a data-lang="en" href="./" lang="en" hreflang="en" aria-current="true">English</a></li>
+                        <li><a data-lang="fr" href="fr/" lang="fr" hreflang="fr">Français</a></li>
+                        <li><a data-lang="de" href="de/" lang="de" hreflang="de">Deutsch</a></li>
+                        <li><a data-lang="es" href="es/" lang="es" hreflang="es">Español</a></li>
+                        <li><a data-lang="pt" href="pt/" lang="pt" hreflang="pt">Português</a></li>
                     </ul>
                 </div>
                 <a href="https://app.kimpay.io" class="btn btn-sm btn-ink" data-i18n-aria="nav.launch" aria-label="Open the app">
@@ -68,7 +132,7 @@
         </div>
         <!-- Mobile only: where am I in the page, once past the hero -->
         <div class="subnav-wrap">
-            <nav class="subnav container" aria-label="Sections">
+            <nav class="subnav container" data-i18n-aria="nav.sections" aria-label="Sections">
                 <a href="#how" data-i18n="nav.how">How it works</a>
                 <a href="#features" data-i18n="nav.features">Features</a>
                 <a href="#faq" data-i18n="nav.faq">FAQ</a>
@@ -214,21 +278,21 @@
                             <span class="how-num">1</span>
                             <span class="how-text">
                                 <strong data-i18n="how.1.title">Create the group</strong>
-                                <span data-i18n="how.1.desc">A name, an emoji, the people. Then share a link, a QR code or the group code.</span>
+                                <span data-i18n="how.1.desc">A name, an emoji, the people. Then share a link or a QR code.</span>
                             </span>
                         </button>
                         <button type="button" role="tab" id="how-tab-1" aria-controls="how-panel-1" aria-selected="false" tabindex="-1">
                             <span class="how-num">2</span>
                             <span class="how-text">
                                 <strong data-i18n="how.2.title">Add expenses</strong>
-                                <span data-i18n="how.2.desc">Who paid, for whom, how to split: equally, by shares, amounts or percentages. Or just scan the receipt.</span>
+                                <span data-i18n="how.2.desc">Who paid, for whom, how to split: equally, by shares, amounts or percentages. Or just scan the receipt, with a free account.</span>
                             </span>
                         </button>
                         <button type="button" role="tab" id="how-tab-2" aria-controls="how-panel-2" aria-selected="false" tabindex="-1">
                             <span class="how-num">3</span>
                             <span class="how-text">
                                 <strong data-i18n="how.3.title">Settle up</strong>
-                                <span data-i18n="how.3.desc">Kimpay keeps transfers to a minimum. One tap to pay with PayPal or Revolut.</span>
+                                <span data-i18n="how.3.desc">Kimpay groups the debts to cut down on transfers. One tap to pay with PayPal or Revolut.</span>
                             </span>
                         </button>
                     </div>
@@ -252,7 +316,7 @@
                                 </span>
                             </div>
                             <span class="fake-btn" data-i18n="screen.1.cta">Create the group</span>
-                            <span class="screen-note" data-i18n="screen.1.note">Then share the link, the QR code or the group code</span>
+                            <span class="screen-note" data-i18n="screen.1.note">Then share the link or the QR code</span>
                         </div>
 
                         <div class="screen" id="how-panel-1" role="tabpanel" aria-labelledby="how-tab-1" hidden>
@@ -293,7 +357,7 @@
                                     <b class="num" data-money="13.50"></b>
                                 </div>
                             </div>
-                            <span class="screen-note" data-i18n="screen.3.note">The number of transfers is kept to a minimum.</span>
+                            <span class="screen-note" data-i18n="screen.3.note">Debts are grouped: fewer transfers.</span>
                         </div>
                     </div>
                 </div>
@@ -314,7 +378,7 @@
                         <div class="card-copy">
                             <span class="icon-tile" aria-hidden="true"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 7V5a2 2 0 0 1 2-2h2"/><path d="M17 3h2a2 2 0 0 1 2 2v2"/><path d="M21 17v2a2 2 0 0 1-2 2h-2"/><path d="M7 21H5a2 2 0 0 1-2-2v-2"/><path d="M7 12h10"/></svg></span>
                             <h3 data-i18n="feature.ocr.title">Scan the receipt, it's filled in.</h3>
-                            <p data-i18n="feature.ocr.desc">AI reads the amount, the date and the category, then suggests who it was for.</p>
+                            <p data-i18n="feature.ocr.desc">AI reads the amount, the date and the category, then suggests who it was for. With a free account.</p>
                         </div>
                         <div class="scan-visual" aria-hidden="true">
                             <div class="receipt">
@@ -359,7 +423,7 @@
                     <article class="card span-2 card-split card-inverse reveal">
                         <div class="card-copy">
                             <h3 data-i18n="feature.pay.title">Settle up in one tap.</h3>
-                            <p data-i18n="feature.pay.desc">Add your PayPal.me or Revolut.me once. It only shows in the groups you choose.</p>
+                            <p data-i18n="feature.pay.desc">Add your PayPal.me or Revolut.me once, with a free account. It only shows in the groups you choose.</p>
                         </div>
                         <div class="pay-visual" aria-hidden="true">
                             <div class="pay-line">
@@ -386,7 +450,7 @@
 
                     <article class="card reveal">
                         <div class="install" aria-hidden="true">
-                            <span class="install-icon"><img src="assets/img/favicon.svg" alt="" width="28" height="28" /></span>
+                            <span class="install-icon"><img src="assets/img/favicon.svg?v=1df62169" alt="" width="28" height="28" /></span>
                             <span><strong data-i18n="feature.pwa.add">Add to Home Screen</strong><br /><span class="muted" data-i18n="feature.pwa.offline">Works offline</span></span>
                         </div>
                         <h3 data-i18n="feature.pwa.title">Like a real app</h3>
@@ -395,11 +459,11 @@
 
                     <article class="card reveal">
                         <div class="lang-chips">
-                            <button type="button" data-lang="en">English</button>
-                            <button type="button" data-lang="fr">Français</button>
-                            <button type="button" data-lang="de">Deutsch</button>
-                            <button type="button" data-lang="es">Español</button>
-                            <button type="button" data-lang="pt">Português</button>
+                            <a data-lang="en" href="./#features" lang="en" hreflang="en" aria-current="true">English</a>
+                            <a data-lang="fr" href="fr/#features" lang="fr" hreflang="fr">Français</a>
+                            <a data-lang="de" href="de/#features" lang="de" hreflang="de">Deutsch</a>
+                            <a data-lang="es" href="es/#features" lang="es" hreflang="es">Español</a>
+                            <a data-lang="pt" href="pt/#features" lang="pt" hreflang="pt">Português</a>
                         </div>
                         <h3 data-i18n="feature.lang.title">5 languages</h3>
                         <p data-i18n="feature.lang.desc">Everyone uses Kimpay in their own language, in the same group.</p>
@@ -442,7 +506,7 @@
                     </details>
                     <details name="faq">
                         <summary><span data-i18n="faq.2.q">Do I need an account?</span><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg></summary>
-                        <p data-i18n="faq.2.a">No. A link is all it takes to join a group. An account (a magic link sent by email) only helps you find your groups on several devices.</p>
+                        <p data-i18n="faq.2.a">No, a link is all it takes to create, join and share. A free account lets you find your groups on several devices, scan a receipt and show your payment links.</p>
                     </details>
                     <details name="faq">
                         <summary><span data-i18n="faq.3.q">Does it work without a connection?</span><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg></summary>
@@ -450,7 +514,7 @@
                     </details>
                     <details name="faq">
                         <summary><span data-i18n="faq.4.q">How are the transfers calculated?</span><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg></summary>
-                        <p data-i18n="faq.4.a">Kimpay looks for the smallest possible number of transfers and shares out the rounding cents: the total always adds up.</p>
+                        <p data-i18n="faq.4.a">Kimpay groups the debts to reduce the number of transfers and shares out the rounding cents: the total always adds up.</p>
                     </details>
                 </div>
             </div>
@@ -469,7 +533,7 @@
                         </a>
                     </div>
                     <figure class="qr">
-                        <img src="assets/img/qr-app.svg" alt="QR code: app.kimpay.io" width="124" height="124" />
+                        <img src="assets/img/qr-app.svg?v=81c53c6e" alt="QR code: app.kimpay.io" width="124" height="124" />
                         <figcaption data-i18n="cta.qr">Scan to open it on your phone</figcaption>
                     </figure>
                 </div>
@@ -480,11 +544,11 @@
     <footer class="site-footer">
         <div class="container footer-inner">
             <p class="footer-brand">
-                <img src="assets/img/favicon.svg" alt="" width="20" height="20" />
+                <img src="assets/img/favicon.svg?v=1df62169" alt="" width="20" height="20" />
                 <strong>Kimpay</strong>
                 <span>© <span id="current-year">2026</span> · <span data-i18n="footer.by">by</span> <a href="https://antoine.kim" target="_blank" rel="noopener">Antoine Kim</a></span>
             </p>
-            <nav class="footer-links" aria-label="Footer">
+            <nav class="footer-links" data-i18n-aria="nav.footer" aria-label="Footer">
                 <a href="#features" data-i18n="nav.features">Features</a>
                 <a href="#faq" data-i18n="nav.faq">FAQ</a>
                 <a href="https://app.kimpay.io" data-i18n="nav.launch">Open the app</a>
