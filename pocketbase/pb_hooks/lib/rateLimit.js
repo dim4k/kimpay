@@ -47,8 +47,9 @@ function checkRateLimit(key, maxHits, windowMs, cost) {
         return false;
     }
 
-    data.count += amount;
-    $app.store().set(key, data);
+    // A new object, never the stored one changed in place: requests share it,
+    // and two writing to it at once stop the whole server (Go: "concurrent map writes").
+    $app.store().set(key, { windowStart: data.windowStart, count: data.count + amount });
     return true;
 }
 
